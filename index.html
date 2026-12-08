@@ -342,11 +342,36 @@ details.removed[open] summary::before{content:"▾ ";}
   .chip{font-size:11px}
   .stat-val{font-size:21px}
 }
+/* login page (website version, Firebase accounts) */
+body.gated .shell,body.gated .tabbar{display:none}
+.auth{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.auth-card{width:100%;max-width:400px;display:flex;flex-direction:column;gap:18px}
+.auth-brand{display:flex;align-items:center;gap:12px}
+.auth-logo{width:48px;height:48px;border-radius:14px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none}
+.auth-logo .ic{width:26px;height:26px}
+.auth-brand b{display:block;font-family:var(--f-display);font-weight:800;font-size:24px;letter-spacing:-.02em;line-height:1.1}
+.auth-brand div span{color:var(--muted);font-size:13.5px}
+.auth form{display:flex;flex-direction:column;gap:14px}
+.auth h1{font-size:22px;letter-spacing:-.01em}
+.pw{position:relative}
+.pw .input{padding-right:72px}
+.pw-toggle{position:absolute;right:6px;top:6px;height:36px;padding:0 10px;border-radius:10px;font-size:13.5px;font-weight:700;color:var(--accent)}
+.linkbtn{color:var(--accent);font-weight:700;font-size:14px;padding:6px 2px;min-height:36px}
+.auth-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;font-size:14px;color:var(--muted)}
+.auth-center{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
+.callout.good{background:var(--good-soft);color:var(--good-ink)}
+.gbtn svg{width:18px;height:18px;flex:none}
+.acct{display:flex;align-items:center;gap:12px;min-width:0}
+.acct-av{width:40px;height:40px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:800;flex:none}
+.acct-main{min-width:0;display:flex;flex-direction:column}
+.acct-main b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-main span{font-size:13px;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 }
 </style>
 
+<div class="auth" id="authGate" hidden></div>
 <div class="shell">
   <header class="topbar">
     <div class="brand"><b>Lommebok</b><span id="todayLabel"></span></div>
@@ -591,6 +616,7 @@ const S = {
   caps: {sample:null, scan:false, downloads:null},
   form: null, scanCtl: null,
   budgetDirty: false, busy: false,
+  cloudKind: null, fb: null, user: null, authUi: null, authBusy: false, pending: 0, syncErr: null, signingOut: false,
 };
 
 /* ================= data normalisation ================= */
@@ -753,8 +779,20 @@ function buildPeriod(type, anchor){
 
 /* ================= storage adapters ================= */
 function errCode(e){ return (e && e.code) || 'unavailable'; }
-function cloudStore(db, uid){
-  const profile = db.doc('data/users/' + uid + '/profile');
+function cloudStore(db, uid, opt = {}){
+  const profile = db.doc(opt.base || ('data/users/' + uid + '/profile'));
+  // Firebase: saves go to the phone's copy at once and reach the cloud when there's a connection.
+  const write = !opt.fire ? fn => fn() : fn => {
+    let p;
+    try { p = fn(); } catch(e){ return Promise.reject(e); }
+    S.pending++; updateSync();
+    p.then(() => { S.syncErr = null; }, e => {
+      if(S.signingOut) return;
+      S.syncErr = errCode(e);
+      toast(S.syncErr === 'permission-denied' ? 'Your login has expired. Log out and in again to keep saving.' : "Couldn't save to your account. Check your connection.");
+    }).finally(() => { S.pending = Math.max(0, S.pending - 1); updateSync(); });
+    return Promise.resolve();
+  };
   const col = profile.collection('expenses');
   const incCol = profile.collection('income');
   let unsubWin = null, triedPlain = false, retried = false, incRetried = false;
@@ -793,18 +831,23 @@ function cloudStore(db, uid){
   return {
     kind: 'cloud',
     start(){
-      profile.onSnapshot(snap => {
+      const onProfile = snap => {
+        // On a new device the local copy is empty: wait for the cloud before showing the set-up screen.
+        if(opt.fire && !S.settingsReady && !snap.exists && snap.metadata && snap.metadata.fromCache && navigator.onLine) return;
         S.settings = snap.exists ? normSettings(snap.data()) : null;
         S.settingsReady = true; scheduleRender();
-      }, () => { S.settingsReady = true; scheduleRender(); });
+      };
+      const onProfileErr = () => { if(S.signingOut) return; S.settingsReady = true; scheduleRender(); };
+      if(opt.fire) profile.onSnapshot({includeMetadataChanges: true}, onProfile, onProfileErr);
+      else profile.onSnapshot(onProfile, onProfileErr);
       subscribeWindow(false);
       subscribeIncome();
     },
-    saveExpense: e => col.doc(e.id).set(toDoc(e)),
-    deleteExpense: id => col.doc(id).delete(),
-    saveIncome: i => incCol.doc(i.id).set(toIncDoc(i)),
-    deleteIncome: id => incCol.doc(id).delete(),
-    saveSettings: s => profile.set(s),
+    saveExpense: e => write(() => col.doc(e.id).set(toDoc(e))),
+    deleteExpense: id => write(() => col.doc(id).delete()),
+    saveIncome: i => write(() => incCol.doc(i.id).set(toIncDoc(i))),
+    deleteIncome: id => write(() => incCol.doc(id).delete()),
+    saveSettings: s => write(() => profile.set(s)),
     async loadRange(a, b){
       const snap = await col.where('date', '>=', a).where('date', '<=', b).limit(1000).get();
       return snap.docs.map(d => fromDoc(d.id, d.data())).filter(Boolean);
@@ -920,13 +963,26 @@ async function ensureMonth(mk){
 let renderQueued = false;
 function scheduleRender(){ S.bcache.clear(); if(renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); }
 
+function updateSync(){
+  const sync = $('#sync'); if(!sync) return;
+  let cls = '', txt = 'Connecting…';
+  if(S.mode === 'cloud' && S.cloudKind === 'firebase'){
+    if(!navigator.onLine){ cls = 'local'; txt = 'Offline · syncs later'; }
+    else if(S.pending > 0){ cls = 'local'; txt = 'Saving…'; }
+    else if(S.syncErr){ cls = 'bad'; txt = 'Not synced'; }
+    else { cls = 'ok'; txt = 'Synced'; }
+  } else if(S.mode === 'cloud'){ cls = 'ok'; txt = 'Synced'; }
+  else if(S.mode === 'local'){ cls = S.noPersist ? 'bad' : 'local'; txt = S.noPersist ? (S.storageIssue === 'embedded' ? 'Not kept' : 'Not saving') : 'Saved on this device'; }
+  sync.className = 'sync ' + cls;
+  sync.lastElementChild.textContent = txt;
+}
+window.addEventListener('online', () => updateSync());
+window.addEventListener('offline', () => updateSync());
 function render(){
   S.bcache.clear();
   applyCats();
   $('#todayLabel').textContent = fDayShort(todayStr());
-  const sync = $('#sync');
-  sync.className = 'sync ' + (S.mode === 'cloud' ? 'ok' : S.mode === 'local' ? (S.noPersist ? 'bad' : 'local') : '');
-  sync.lastElementChild.textContent = S.mode === 'cloud' ? 'Synced' : S.mode === 'local' ? (S.noPersist ? (S.storageIssue === 'embedded' ? 'Not kept' : 'Not saving') : 'Saved on this device') : 'Connecting…';
+  updateSync();
   document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.view === S.view ? 'page' : 'false'));
   if(S.view === 'budget' && S.budgetDirty && $('#budgetForm')) return;
   if(S.view === 'home' && S.obDirty && $('#onboardForm')) return;
@@ -1437,7 +1493,7 @@ function viewBudget(){
   </form>
   ${categoriesCard()}
   ${earningsList()}
-  <section class="card">
+  ${S.cloudKind === 'firebase' && S.user ? accountCard(dl) : `<section class="card">
     <div class="card-head"><h2>Your data</h2></div>
     <p class="help">${S.mode === 'cloud' ? 'Expenses and earnings are saved privately to your Claude account and sync across your devices. If you share this app, other people get their own empty Lommebok and can’t see yours.'
       : 'Everything you add is saved only in this browser on this device, and loads again automatically each time you open the page. It is never sent anywhere. Anyone else who opens this page gets their own empty Lommebok and can’t see yours.'}</p>
@@ -1445,6 +1501,18 @@ function viewBudget(){
     ${dl ? `<button class="btn ghost block" data-act="export-all">${icon('grid', 'sm')}Download last 12 months (Excel)</button>` : ''}
     ${S.mode === 'local' ? `<div class="btnrow"><button class="btn soft" data-act="backup-save"${dl ? '' : ' disabled'}>${icon('download', 'sm')}Download backup</button><button class="btn ghost" data-act="backup-pick">Restore backup</button></div>
       <div id="restoreArea"></div>` : ''}
+  </section>`}`;
+}
+function accountCard(dl){
+  const u = S.user, label = u.email || u.name || 'Your account';
+  return `<section class="card">
+    <div class="card-head"><h2>Your account</h2></div>
+    <div class="acct"><span class="acct-av" aria-hidden="true">${esc((label[0] || '?').toUpperCase())}</span>
+      <span class="acct-main"><b>${esc(label)}</b><span>Logged in</span></span></div>
+    <p class="help">Your expenses, earnings and budget are saved to this account and load on every device you log in on. Only you can see them. Changes you make offline are kept on this device and sync when you're back online.</p>
+    <p class="help">Receipt photos are read on your phone and are never uploaded.</p>
+    ${dl ? `<button class="btn ghost block" data-act="export-all">${icon('grid', 'sm')}Download last 12 months (Excel)</button>` : ''}
+    <button class="btn ghost block" data-act="signout" id="signoutBtn">Log out</button>
   </section>`;
 }
 /* ---------- Categories ---------- */
@@ -3878,6 +3946,11 @@ document.addEventListener('click', ev => {
     }
     case 'scan-cancel': if(S.scanCtl){ try { S.scanCtl.abort(); } catch(_){} } break;
     case 'skip-budget': skipBudget(); break;
+    case 'auth-mode': setAuthMode(el.dataset.mode); break;
+    case 'auth-google': authGoogle(); break;
+    case 'auth-showpw': { const i = $('#aPass'); if(i){ const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); } break; }
+    case 'auth-retry': location.reload(); break;
+    case 'signout': signOutNow(); break;
     case 'full-month': countFullMonth(); break;
     case 'chart-sel': {
       const id = el.dataset.chart; S.chartSel[id] = el.dataset.date;
@@ -3912,6 +3985,7 @@ document.addEventListener('submit', ev => {
   else if(f.id === 'incForm') saveIncome();
   else if(f.id === 'onboardForm') submitOnboard(f);
   else if(f.id === 'budgetForm') submitBudget(f);
+  else if(f.id === 'authForm') authSubmit();
 });
 document.addEventListener('input', ev => {
   const t = ev.target;
@@ -3963,6 +4037,216 @@ function quickOpen(h){
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if(quickOpen(v)) return; if(v && v !== S.view) setView(v, {keepScroll:true}); });
 document.addEventListener('visibilitychange', () => { if(!document.hidden) scheduleRender(); });
 
+
+/* ================= accounts (website version): Firebase ================= */
+// Public project settings (not secrets). What protects the data are the database rules:
+// each signed-in account can read and write only users/<its own id>.
+const FIREBASE = {
+  version: '13.4.0',
+  config: {
+    apiKey: 'AIzaSyBxiyJsPkppj3Yii0qHvNkAXPSjkhjnzMo',
+    authDomain: 'lommebok-a84c8.firebaseapp.com',
+    projectId: 'lommebok-a84c8',
+    storageBucket: 'lommebok-a84c8.firebasestorage.app',
+    messagingSenderId: '205002050753',
+    appId: '1:205002050753:web:7b5eafc9e4d2f725539840',
+  },
+};
+let fbLoadP = null;
+function loadFirebase(){
+  if(window.__fbTest) return Promise.resolve(window.__fbTest);
+  if(!fbLoadP){
+    const b = `https://www.gstatic.com/firebasejs/${FIREBASE.version}/`;
+    fbLoadP = withTimeout(Promise.all([import(b + 'firebase-app.js'), import(b + 'firebase-auth.js'), import(b + 'firebase-firestore.js')]), 40000, 'fb_load')
+      .then(([app, auth, fs]) => ({app, auth, fs}));
+    fbLoadP.catch(() => { fbLoadP = null; });
+  }
+  return fbLoadP;
+}
+// Lets the shared cloud code talk to Firebase the same way it talks to the Claude database.
+function fsAdapter(F, db){
+  const dsnap = s => ({id: s.id, exists: s.exists(), data: () => s.data(), metadata: s.metadata});
+  const qsnap = s => ({docs: s.docs.map(dsnap), size: s.size, empty: s.empty, metadata: s.metadata});
+  const listen = (target, wrap, a, b, c) => {
+    const opts = (a && typeof a === 'object') ? a : null;
+    const next = opts ? b : a, err = opts ? c : b;
+    return opts ? F.onSnapshot(target, opts, s => next(wrap(s)), e => err && err(e)) : F.onSnapshot(target, s => next(wrap(s)), e => err && err(e));
+  };
+  function docRef(ref){
+    return {id: ref.id, path: ref.path,
+      collection: name => colRef(F.collection(ref, name), []),
+      onSnapshot: (a, b, c) => listen(ref, dsnap, a, b, c),
+      set: d => F.setDoc(ref, d),
+      delete: () => F.deleteDoc(ref),
+      get: () => F.getDoc(ref).then(dsnap)};
+  }
+  function colRef(base, cons){
+    const q = () => cons.length ? F.query(base, ...cons) : base;
+    return {path: base.path,
+      doc: id => docRef(F.doc(base, id)),
+      where: (f, op, v) => colRef(base, [...cons, F.where(f, op, v)]),
+      orderBy: (f, d) => colRef(base, [...cons, F.orderBy(f, d || 'asc')]),
+      limit: n => colRef(base, [...cons, F.limit(n)]),
+      get: () => F.getDocs(q()).then(qsnap),
+      onSnapshot: (a, b, c) => listen(q(), qsnap, a, b, c)};
+  }
+  return {doc: p => docRef(F.doc(db, p)), collection: p => colRef(F.collection(db, p), [])};
+}
+async function startFirebase(){
+  S.cloudKind = 'firebase';
+  S.authUi = {mode: 'loading'}; renderAuth();
+  let F;
+  try { F = await loadFirebase(); }
+  catch(_){ S.authUi = {mode: 'offline'}; renderAuth(); return; }
+  let app, auth, fdb;
+  try {
+    app = F.app.initializeApp(FIREBASE.config);
+    auth = F.auth.getAuth(app);
+    try { fdb = F.fs.initializeFirestore(app, {ignoreUndefinedProperties: true, localCache: F.fs.persistentLocalCache({tabManager: F.fs.persistentMultipleTabManager()})}); }
+    catch(_){ fdb = F.fs.initializeFirestore(app, {ignoreUndefinedProperties: true}); }
+  } catch(_){ S.authUi = {mode: 'offline'}; renderAuth(); return; }
+  S.fb = {F, app, auth, db: fdb};
+  F.auth.onAuthStateChanged(auth, user => {
+    if(user){
+      if(S.user && S.user.uid === user.uid) return;
+      if(S.user){ location.reload(); return; }
+      S.user = {uid: user.uid, email: user.email || '', name: user.displayName || ''};
+      S.authUi = null; renderAuth();
+      S.store = cloudStore(fsAdapter(F.fs, fdb), user.uid, {fire: true, base: 'users/' + user.uid});
+      S.mode = 'cloud';
+      S.windowStart = monthStart(addMonths(monthOf(todayStr()), -11));
+      S.store.start();
+      if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openSheet(null, k); }
+      render();
+    } else {
+      if(S.user){ if(!S.signingOut) location.reload(); return; }
+      setAuthMode(S.authUi && ['login', 'signup', 'reset'].includes(S.authUi.mode) ? S.authUi.mode : 'login');
+    }
+  });
+}
+const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+function setAuthMode(mode){
+  const prevEmail = $('#aEmail') ? $('#aEmail').value : (S.authUi && S.authUi.email) || '';
+  S.authUi = {mode, email: prevEmail}; renderAuth();
+}
+function renderAuth(){
+  const g = $('#authGate'); if(!g) return;
+  const a = S.authUi;
+  if(!a){ g.hidden = true; g.innerHTML = ''; document.body.classList.remove('gated'); return; }
+  g.hidden = false; document.body.classList.add('gated');
+  const brand = `<div class="auth-brand"><span class="auth-logo">${icon('wallet')}</span><div><b>Lommebok</b><span>Your spending, budget and savings</span></div></div>`;
+  if(a.mode === 'loading'){
+    g.innerHTML = `<div class="auth-card">${brand}<div class="auth-center"><span class="spinner" aria-hidden="true"></span><p class="help">Opening your account…</p></div></div>`;
+    return;
+  }
+  if(a.mode === 'offline'){
+    g.innerHTML = `<div class="auth-card">${brand}<div class="callout bad"><strong>Couldn't reach your account.</strong> Check that you're online, then try again.</div><button class="btn primary block" data-act="auth-retry">Try again</button></div>`;
+    return;
+  }
+  const m = a.mode;
+  const title = m === 'signup' ? 'Create your account' : m === 'reset' ? 'Reset your password' : 'Log in';
+  const lead = m === 'signup' ? 'Your expenses and budget are saved to your account and load on every device you log in on. Only you can see them.'
+    : m === 'reset' ? 'Enter your email and we’ll send you a link to choose a new password.'
+    : 'Log in to see your expenses and budget on this device.';
+  const pass = m === 'reset' ? '' : `<div class="field"><label for="aPass">Password</label>
+      <div class="pw"><input class="input" id="aPass" type="password" autocomplete="${m === 'signup' ? 'new-password' : 'current-password'}" required minlength="${m === 'signup' ? 8 : 1}">
+      <button type="button" class="pw-toggle" data-act="auth-showpw" aria-label="Show password">Show</button></div>
+      ${m === 'signup' ? '<p class="help">At least 8 characters.</p>' : ''}</div>`;
+  g.innerHTML = `<div class="auth-card">${brand}
+    <form id="authForm" novalidate>
+      <h1 id="authTitle">${title}</h1>
+      <p class="help">${lead}</p>
+      <div class="field"><label for="aEmail">Email</label>
+        <input class="input" id="aEmail" type="email" autocomplete="${m === 'signup' ? 'email' : 'username'}" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc(a.email || '')}"></div>
+      ${pass}
+      <p class="err" id="authErr" role="alert" hidden></p>
+      <div class="callout good" id="authInfo" role="status" hidden></div>
+      <button class="btn primary block" type="submit" id="authSubmit">${m === 'signup' ? 'Create account' : m === 'reset' ? 'Send reset link' : 'Log in'}</button>
+      ${m === 'login' ? '<button type="button" class="linkbtn" data-act="auth-mode" data-mode="reset">Forgot password?</button>' : ''}
+    </form>
+    ${m === 'reset' ? '' : `<div class="divider">or</div>
+    <button class="btn ghost block gbtn" type="button" data-act="auth-google" id="authGoogle">${GOOGLE_G}Continue with Google</button>`}
+    <p class="auth-foot">${m === 'login' ? 'New to Lommebok? <button class="linkbtn" data-act="auth-mode" data-mode="signup">Create an account</button>'
+      : 'Already have an account? <button class="linkbtn" data-act="auth-mode" data-mode="login">Log in</button>'}</p>
+  </div>`;
+}
+function authMsg(err, info){
+  const e = $('#authErr'), i = $('#authInfo');
+  if(e){ e.textContent = err || ''; e.hidden = !err; }
+  if(i){ i.textContent = info || ''; i.hidden = !info; }
+}
+function authBusy(on){
+  for(const id of ['authSubmit', 'authGoogle']){ const b = document.getElementById(id); if(b) b.disabled = on; }
+  S.authBusy = on;
+}
+function authErrText(e){
+  switch(e && e.code){
+    case 'auth/invalid-email': return 'That email address doesn’t look right.';
+    case 'auth/missing-email': return 'Enter your email.';
+    case 'auth/missing-password': return 'Enter your password.';
+    case 'auth/invalid-credential': case 'auth/invalid-login-credentials': case 'auth/wrong-password': case 'auth/user-not-found':
+      return 'Wrong email or password. Try again, or reset your password.';
+    case 'auth/email-already-in-use': return 'There’s already an account with this email. Log in instead.';
+    case 'auth/weak-password': case 'auth/password-does-not-meet-requirements': return 'Choose a longer password, at least 8 characters.';
+    case 'auth/too-many-requests': return 'Too many attempts. Wait a few minutes and try again.';
+    case 'auth/network-request-failed': return 'No connection. Check your internet and try again.';
+    case 'auth/popup-blocked': return 'Your browser blocked the Google window. Allow pop-ups for this site, or log in with email.';
+    case 'auth/popup-closed-by-user': case 'auth/cancelled-popup-request': case 'auth/user-cancelled': return '';
+    case 'auth/operation-not-supported-in-this-environment': case 'auth/web-storage-unsupported':
+      return 'Google login doesn’t work here. Open Lommebok in Safari or Chrome, or log in with email.';
+    case 'auth/unauthorized-domain': return 'Logins aren’t allowed from this web address.';
+    case 'auth/account-exists-with-different-credential': return 'This email already has an account. Log in with your email and password.';
+    case 'auth/user-disabled': return 'This account has been turned off.';
+    default: return 'Something went wrong. Try again.';
+  }
+}
+async function authSubmit(){
+  if(!S.fb || S.authBusy || !S.authUi) return;
+  const m = S.authUi.mode, F = S.fb.F, auth = S.fb.auth;
+  const email = ($('#aEmail').value || '').trim();
+  const pass = $('#aPass') ? $('#aPass').value : '';
+  if(!email){ authMsg('Enter your email.'); $('#aEmail').focus(); return; }
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ authMsg('That email address doesn’t look right.'); $('#aEmail').focus(); return; }
+  if(m !== 'reset' && !pass){ authMsg('Enter your password.'); $('#aPass').focus(); return; }
+  if(m === 'signup' && pass.length < 8){ authMsg('Choose a longer password, at least 8 characters.'); $('#aPass').focus(); return; }
+  authMsg(''); authBusy(true);
+  try {
+    if(m === 'reset'){
+      await F.auth.sendPasswordResetEmail(auth, email);
+      authMsg('', 'If there’s an account for this email, a reset link is on its way. Check your inbox and spam folder.');
+    } else if(m === 'signup'){
+      await F.auth.createUserWithEmailAndPassword(auth, email, pass);
+    } else {
+      await F.auth.signInWithEmailAndPassword(auth, email, pass);
+    }
+  } catch(e){
+    authMsg(m === 'reset' && e && e.code === 'auth/user-not-found' ? '' : authErrText(e),
+      m === 'reset' && e && e.code === 'auth/user-not-found' ? 'If there’s an account for this email, a reset link is on its way. Check your inbox and spam folder.' : '');
+  } finally { authBusy(false); }
+}
+async function authGoogle(){
+  if(!S.fb || S.authBusy) return;
+  const F = S.fb.F;
+  authMsg(''); authBusy(true);
+  try {
+    const provider = new F.auth.GoogleAuthProvider();
+    provider.setCustomParameters({prompt: 'select_account'});
+    await F.auth.signInWithPopup(S.fb.auth, provider);
+  } catch(e){ authMsg(authErrText(e)); }
+  finally { authBusy(false); }
+}
+async function signOutNow(){
+  if(!S.fb || S.signingOut) return;
+  if(S.pending > 0){ toast(navigator.onLine ? 'Still saving. Try again in a moment.' : 'You have changes that haven’t synced yet. Go online first, then log out.'); return; }
+  S.signingOut = true;
+  const b = $('#signoutBtn'); if(b){ b.disabled = true; b.textContent = 'Logging out…'; }
+  const F = S.fb.F;
+  try { await F.auth.signOut(S.fb.auth); } catch(_){}
+  // remove this account's copy from the device, so the next person on it sees nothing
+  try { await F.fs.terminate(S.fb.db); await F.fs.clearIndexedDbPersistence(S.fb.db); } catch(_){}
+  location.reload();
+}
+
 /* ================= boot ================= */
 async function boot(){
   const h = location.hash.slice(1);
@@ -3982,6 +4266,10 @@ async function boot(){
   if(db && uid){
     S.store = cloudStore(db, uid); S.mode = 'cloud';
     S.windowStart = monthStart(addMonths(monthOf(todayStr()), -11));
+  } else if(!inClaude() && FIREBASE.config.apiKey && !window.__forceLocal){
+    // Website: log in, and the data lives in the account.
+    startFirebase();
+    return;
   } else {
     S.store = localStore(); S.mode = 'local';
   }
@@ -3989,7 +4277,7 @@ async function boot(){
   if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openSheet(null, k); }
   render();
 }
-window.__lommebok = {parseReceiptText, preprocessForOcr, S, buildPeriod, parseAmount, reportPdf, reportXlsx: typeof reportXlsx === 'function' ? reportXlsx : null, allXlsx: typeof allXlsx === 'function' ? allXlsx : null, isoWeek, weekStart, dayBudget, money, applyScan, monthBudget, buildReport, reportTiles, reportSummaryRows};
+window.__lommebok = {fsAdapter, parseReceiptText, preprocessForOcr, S, buildPeriod, parseAmount, reportPdf, reportXlsx: typeof reportXlsx === 'function' ? reportXlsx : null, allXlsx: typeof allXlsx === 'function' ? allXlsx : null, isoWeek, weekStart, dayBudget, money, applyScan, monthBudget, buildReport, reportTiles, reportSummaryRows};
 boot();
 })();
 </script>
