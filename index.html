@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Lommebok"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f8"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1117"><meta name="referrer" content="no-referrer"></head><body>
+<!doctype html><html><head><meta charset=utf8><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Vt61zZN17d9ZHiQJ8WCmhap0Eqm6YwzK7FW1HGlhMKA=' https://www.gstatic.com https://www.google.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://www.google.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://lommebok-a84c8.firebaseapp.com data: blob:; frame-src https://lommebok-a84c8.firebaseapp.com https://www.google.com https://recaptcha.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Lommebok"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f8"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1117"><meta name="referrer" content="no-referrer"></head><body>
 <title>Lommebok</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -366,6 +366,25 @@ body.gated .shell,body.gated .tabbar{display:none}
 .acct-main{min-width:0;display:flex;flex-direction:column}
 .acct-main b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .acct-main span{font-size:13px;color:var(--muted)}
+.auth-form{display:flex;flex-direction:column;gap:14px}
+.help.tiny{font-size:11.5px;text-align:center}
+.help.tiny a{color:inherit}
+.grecaptcha-badge{visibility:hidden}
+.code-in{font-size:24px;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
+.panel{display:flex;flex-direction:column;gap:14px}
+.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:16px}
+.steps li{display:flex;flex-direction:column;gap:10px}
+.steps li::marker{font-weight:800}
+.qr{background:#fff;border-radius:12px;padding:10px;width:200px;max-width:100%;align-self:center}
+.qr svg{display:block;width:100%;height:auto}
+.keybox{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--surface-2)}
+.keybox code{font-size:16px;font-weight:700;letter-spacing:.06em;word-break:break-all;user-select:all;-webkit-user-select:all}
+.pill{display:inline-block;font-size:11.5px;font-weight:800;padding:1px 7px;border-radius:99px;margin-right:4px}
+.pill.good{background:var(--good-soft);color:var(--good-ink)}
+.list{display:flex;flex-direction:column;gap:2px}
+a.btn{text-decoration:none}
+#security .row-sub,.panel .row-sub{white-space:normal;overflow:visible;text-overflow:clip}
+#security .mgr-row,.panel .mgr-row{align-items:center}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 }
@@ -617,6 +636,7 @@ const S = {
   form: null, scanCtl: null,
   budgetDirty: false, busy: false,
   cloudKind: null, fb: null, user: null, authUi: null, authBusy: false, pending: 0, syncErr: null, signingOut: false,
+  bin: new Map(), locked: false, idFlow: null, idBusy: false, lastActive: 0, lastMark: 0,
 };
 
 /* ================= data normalisation ================= */
@@ -795,11 +815,22 @@ function cloudStore(db, uid, opt = {}){
   };
   const col = profile.collection('expenses');
   const incCol = profile.collection('income');
+  const hist = opt.fire ? profile.collection('history') : null;
+  // Firebase: each change is written together with a copy in the history (which can't be changed later).
+  const versioned = (ref, data, path, op, doc) => {
+    const rev = newId('h');
+    return db.batch([{ref, data: {...data, rev}}, {ref: hist.doc(rev), data: {at: db.ts(), op, ref: path, doc}}]);
+  };
+  const toBin = (kind, id, raw) => {
+    const item = kind === 'income' ? fromInc(id, raw) : fromDoc(id, raw);
+    if(item) S.bin.set(kind + ':' + id, {kind, item, deletedAt: Number(raw.deletedAt) || 0});
+  };
   let unsubWin = null, triedPlain = false, retried = false, incRetried = false;
   function subscribeIncome(){
     incCol.limit(1000).onSnapshot(snap => {
       S.inc.clear();
-      for(const d of snap.docs){ const i = fromInc(d.id, d.data()); if(i) S.inc.set(i.id, i); }
+      for(const k of [...S.bin.keys()]) if(k.startsWith('income:')) S.bin.delete(k);
+      for(const d of snap.docs){ const raw = d.data(); if(raw && raw.deletedAt){ toBin('income', d.id, raw); continue; } const i = fromInc(d.id, raw); if(i) S.inc.set(i.id, i); }
       S.incReady = true; S.incError = false; scheduleRender();
     }, err => {
       if(errCode(err) === 'unavailable' && !incRetried){ incRetried = true; setTimeout(subscribeIncome, 1500 + Math.random()*1500); return; }
@@ -808,8 +839,9 @@ function cloudStore(db, uid, opt = {}){
   }
   function onWindow(snap){
     for(const [id, e] of S.exp) if(e.date >= S.windowStart) S.exp.delete(id);
+    for(const [k, b] of [...S.bin]) if(b.kind === 'expense' && b.item.date >= S.windowStart) S.bin.delete(k);
     let oldest = null;
-    for(const d of snap.docs){ const e = fromDoc(d.id, d.data()); if(e){ S.exp.set(e.id, e); if(!oldest || e.date < oldest) oldest = e.date; } }
+    for(const d of snap.docs){ const raw = d.data(); if(raw && raw.deletedAt){ toBin('expense', d.id, raw); continue; } const e = fromDoc(d.id, raw); if(e){ S.exp.set(e.id, e); if(!oldest || e.date < oldest) oldest = e.date; } }
     if(snap.size >= 1000 && oldest){
       const ns = monthStart(addMonths(monthOf(oldest), 1));
       if(ns > S.windowStart) S.windowStart = ns;
@@ -843,14 +875,37 @@ function cloudStore(db, uid, opt = {}){
       subscribeWindow(false);
       subscribeIncome();
     },
-    saveExpense: e => write(() => col.doc(e.id).set(toDoc(e))),
-    deleteExpense: id => write(() => col.doc(id).delete()),
-    saveIncome: i => write(() => incCol.doc(i.id).set(toIncDoc(i))),
-    deleteIncome: id => write(() => incCol.doc(id).delete()),
-    saveSettings: s => write(() => profile.set(s)),
+    saveExpense: (e, op = 'save') => opt.fire ? write(() => versioned(col.doc(e.id), toDoc(e), 'expenses/' + e.id, op, toDoc(e))) : write(() => col.doc(e.id).set(toDoc(e))),
+    saveIncome: (i, op = 'save') => opt.fire ? write(() => versioned(incCol.doc(i.id), toIncDoc(i), 'income/' + i.id, op, toIncDoc(i))) : write(() => incCol.doc(i.id).set(toIncDoc(i))),
+    saveSettings: (s, op = 'save') => opt.fire ? write(() => versioned(profile, s, 'profile', op, s)) : write(() => profile.set(s)),
+    // Firebase: deleting moves it to the bin for 30 days (the database refuses real deletes before that).
+    deleteExpense: id => {
+      if(!opt.fire) return write(() => col.doc(id).delete());
+      const e = S.exp.get(id); if(!e) return Promise.reject({code: 'not_found'});
+      const now = Date.now(); S.bin.set('expense:' + id, {kind: 'expense', item: e, deletedAt: now});
+      return write(() => versioned(col.doc(id), {...toDoc(e), deletedAt: now}, 'expenses/' + id, 'delete', toDoc(e)));
+    },
+    deleteIncome: id => {
+      if(!opt.fire) return write(() => incCol.doc(id).delete());
+      const i = S.inc.get(id); if(!i) return Promise.reject({code: 'not_found'});
+      const now = Date.now(); S.bin.set('income:' + id, {kind: 'income', item: i, deletedAt: now});
+      return write(() => versioned(incCol.doc(id), {...toIncDoc(i), deletedAt: now}, 'income/' + id, 'delete', toIncDoc(i)));
+    },
+    async history(n){
+      const snap = await hist.orderBy('at', 'desc').limit(n).get();
+      return snap.docs.map(d => d.data());
+    },
+    purgeBin(){
+      if(!opt.fire || !navigator.onLine) return;
+      const cut = Date.now() - (BIN_DAYS + 1) * 86400000;
+      for(const [k, b] of [...S.bin]) if(b.deletedAt && b.deletedAt < cut){
+        S.bin.delete(k);
+        (b.kind === 'income' ? incCol : col).doc(b.item.id).delete().catch(() => {});
+      }
+    },
     async loadRange(a, b){
       const snap = await col.where('date', '>=', a).where('date', '<=', b).limit(1000).get();
-      return snap.docs.map(d => fromDoc(d.id, d.data())).filter(Boolean);
+      return snap.docs.filter(d => { const r = d.data(); return !(r && r.deletedAt); }).map(d => fromDoc(d.id, d.data())).filter(Boolean);
     },
   };
 }
@@ -1513,6 +1568,21 @@ function accountCard(dl){
     <p class="help">Receipt photos are read on your phone and are never uploaded.</p>
     ${dl ? `<button class="btn ghost block" data-act="export-all">${icon('grid', 'sm')}Download last 12 months (Excel)</button>` : ''}
     <button class="btn ghost block" data-act="signout" id="signoutBtn">Log out</button>
+  </section>
+  ${securityCard()}`;
+}
+function securityCard(){
+  const u = fbUser(); if(!u) return '';
+  const on = mfaFactors(u).length > 0, pw = hasPassword(u), nBin = binItems().length;
+  const row = (title, sub, btn) => `<div class="mgr-row"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span>${btn}</div>`;
+  return `<section class="card" id="security">
+    <div class="card-head"><h2>Security</h2></div>
+    ${row('Two-step login', on ? '<span class="pill good">On</span> A code from your authenticator app is needed to log in.' : 'Off. Turn it on so your password alone isn’t enough to get in.',
+      on ? '<button class="btn ghost" data-act="sec" data-panel="mfa-off">Turn off</button>' : '<button class="btn soft" data-act="sec" data-panel="mfa-on">Turn on</button>')}
+    ${pw ? row('Password', 'Change it if you think someone else knows it.', '<button class="btn ghost" data-act="sec" data-panel="pw">Change</button>') : ''}
+    ${row('Deleted items', nBin ? `${plural(nBin, 'item', 'items')} you can still restore.` : `Kept for ${BIN_DAYS} days after you delete them.`, '<button class="btn ghost" data-act="open-bin">Open</button>')}
+    ${row('Change history', 'Every change is kept and can’t be edited or deleted.', '<button class="btn ghost" data-act="open-history">Open</button>')}
+    <p class="help">Lommebok locks after 15 minutes without use and asks you to confirm it’s you.</p>
   </section>`;
 }
 /* ---------- Categories ---------- */
@@ -1893,7 +1963,7 @@ async function deleteIncome(){
     S.inc.delete(i.id);
     closeSheet(); scheduleRender();
     toast(`Deleted ${money(i.amount)} earnings`, {label:'Undo', fn: async () => {
-      try { await S.store.saveIncome(i); S.inc.set(i.id, i); scheduleRender(); toast('Restored'); } catch(_){ toast("Couldn't restore it. Add it again by hand."); }
+      try { await S.store.saveIncome(i, 'restore'); S.inc.set(i.id, i); S.bin.delete('income:' + i.id); scheduleRender(); toast('Restored'); } catch(_){ toast("Couldn't restore it. Add it again by hand."); }
     }});
   } catch(_){ formErr("Couldn't delete. Check your connection and try again."); }
   finally { S.busy = false; }
@@ -1901,7 +1971,9 @@ async function deleteIncome(){
 function closeSheet(){
   if(S.scanCtl){ try { S.scanCtl.abort(); } catch(_){} S.scanCtl = null; }
   if(S.form && S.form.scan && S.form.scan.thumb) URL.revokeObjectURL(S.form.scan.thumb);
+  if(S.form && S.form.kind === 'panel' && S.idFlow && S.idFlow.host === 'sheet') S.idFlow = null;
   S.form = null;
+  $('#headSave').hidden = false;
   $('#sheetWrap').hidden = true;
   $('#sheetBody').innerHTML = '';
   document.documentElement.style.overflow = '';
@@ -1943,7 +2015,7 @@ async function deleteExpense(){
     closeSheet();
     scheduleRender();
     toast(`Deleted ${money(e.amount)}`, {label:'Undo', fn: async () => {
-      try { await S.store.saveExpense(e); S.exp.set(e.id, e); scheduleRender(); toast('Restored'); } catch(_){ toast("Couldn't restore it. Add it again by hand."); }
+      try { await S.store.saveExpense(e, 'restore'); S.exp.set(e.id, e); S.bin.delete('expense:' + e.id); scheduleRender(); toast('Restored'); } catch(_){ toast("Couldn't restore it. Add it again by hand."); }
     }});
   } catch(_){ formErr("Couldn't delete. Check your connection and try again."); }
   finally { S.busy = false; }
@@ -3897,7 +3969,7 @@ document.addEventListener('click', ev => {
     case 'edit': openSheet(el.dataset.id, 'expense'); break;
     case 'edit-income': openSheet(el.dataset.id, 'income'); break;
     case 'close-sheet': closeSheet(); break;
-    case 'save-exp': if(S.form && S.form.kind === 'cat') saveCategory(); else if(S.form && S.form.kind === 'income') saveIncome(); else saveExpense(); break;
+    case 'save-exp': if(S.form && S.form.kind === 'panel') break; if(S.form && S.form.kind === 'cat') saveCategory(); else if(S.form && S.form.kind === 'income') saveIncome(); else saveExpense(); break;
     case 'backup-save': {
       if(!S.store || !S.store.backup) break;
       const bytes = new TextEncoder().encode(JSON.stringify(S.store.backup(), null, 1));
@@ -3948,7 +4020,16 @@ document.addEventListener('click', ev => {
     case 'skip-budget': skipBudget(); break;
     case 'auth-mode': setAuthMode(el.dataset.mode); break;
     case 'auth-google': authGoogle(); break;
-    case 'auth-showpw': { const i = $('#aPass'); if(i){ const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); } break; }
+    case 'pw-toggle': { const i = document.getElementById(el.dataset.for); if(i){ const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); } break; }
+    case 'verify-check': verifyCheck(); break;
+    case 'verify-resend': verifyResend(); break;
+    case 'id-google': idGoogle(); break;
+    case 'sec': openSecurity(el.dataset.panel); break;
+    case 'open-bin': openPanel('bin', 'Deleted items'); break;
+    case 'open-history': openHistory(); break;
+    case 'bin-restore': restoreBin(el.dataset.key); break;
+    case 'hist-restore': restoreHistory(Number(el.dataset.i)); break;
+    case 'mfa-copy': copyMfaKey(); break;
     case 'auth-retry': location.reload(); break;
     case 'signout': signOutNow(); break;
     case 'full-month': countFullMonth(); break;
@@ -3986,6 +4067,11 @@ document.addEventListener('submit', ev => {
   else if(f.id === 'onboardForm') submitOnboard(f);
   else if(f.id === 'budgetForm') submitBudget(f);
   else if(f.id === 'authForm') authSubmit();
+  else if(f.id === 'codeForm') authCode();
+  else if(f.id === 'idForm') idPassword();
+  else if(f.id === 'idCodeForm') idCodeSubmit();
+  else if(f.id === 'mfaForm') mfaEnroll();
+  else if(f.id === 'newPwForm') changePassword();
 });
 document.addEventListener('input', ev => {
   const t = ev.target;
@@ -4040,7 +4126,9 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) sched
 
 /* ================= accounts (website version): Firebase ================= */
 // Public project settings (not secrets). What protects the data are the database rules:
-// each signed-in account can read and write only users/<its own id>.
+// each signed-in, email-confirmed account can read and write only users/<its own id>,
+// every change leaves a copy in a history that can't be edited or deleted, and nothing can be
+// truly deleted until it has been in the bin for 30 days.
 const FIREBASE = {
   version: '13.4.0',
   config: {
@@ -4051,14 +4139,18 @@ const FIREBASE = {
     messagingSenderId: '205002050753',
     appId: '1:205002050753:web:7b5eafc9e4d2f725539840',
   },
+  appCheckKey: '6LfhUkIuAAAAAJbVore4zgaZ4arDoRru-eOX33GJ',   // Fraud Defense (reCAPTCHA Enterprise) site key, public; empty = off
 };
+const QR_LIB = {src: 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js', sri: 'sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1'};
+const LOCK_MS = 15 * 60 * 1000, ACT_KEY = 'lommebok.active', BIN_DAYS = 30;
 let fbLoadP = null;
 function loadFirebase(){
   if(window.__fbTest) return Promise.resolve(window.__fbTest);
   if(!fbLoadP){
     const b = `https://www.gstatic.com/firebasejs/${FIREBASE.version}/`;
-    fbLoadP = withTimeout(Promise.all([import(b + 'firebase-app.js'), import(b + 'firebase-auth.js'), import(b + 'firebase-firestore.js')]), 40000, 'fb_load')
-      .then(([app, auth, fs]) => ({app, auth, fs}));
+    const mods = [import(b + 'firebase-app.js'), import(b + 'firebase-auth.js'), import(b + 'firebase-firestore.js')];
+    if(FIREBASE.appCheckKey) mods.push(import(b + 'firebase-app-check.js'));
+    fbLoadP = withTimeout(Promise.all(mods), 40000, 'fb_load').then(([app, auth, fs, appCheck]) => ({app, auth, fs, appCheck}));
     fbLoadP.catch(() => { fbLoadP = null; });
   }
   return fbLoadP;
@@ -4073,7 +4165,7 @@ function fsAdapter(F, db){
     return opts ? F.onSnapshot(target, opts, s => next(wrap(s)), e => err && err(e)) : F.onSnapshot(target, s => next(wrap(s)), e => err && err(e));
   };
   function docRef(ref){
-    return {id: ref.id, path: ref.path,
+    return {id: ref.id, path: ref.path, _ref: ref,
       collection: name => colRef(F.collection(ref, name), []),
       onSnapshot: (a, b, c) => listen(ref, dsnap, a, b, c),
       set: d => F.setDoc(ref, d),
@@ -4090,8 +4182,15 @@ function fsAdapter(F, db){
       get: () => F.getDocs(q()).then(qsnap),
       onSnapshot: (a, b, c) => listen(q(), qsnap, a, b, c)};
   }
-  return {doc: p => docRef(F.doc(db, p)), collection: p => colRef(F.collection(db, p), [])};
+  return {doc: p => docRef(F.doc(db, p)), collection: p => colRef(F.collection(db, p), []),
+    // several writes that succeed or fail together
+    batch: ops => { const b = F.writeBatch(db); for(const o of ops){ if(o.del) b.delete(o.ref._ref); else b.set(o.ref._ref, o.data); } return b.commit(); },
+    ts: () => F.serverTimestamp()};
 }
+const fbUser = () => S.fb && S.fb.auth.currentUser;
+const hasPassword = u => !!(u && (u.providerData || []).some(p => p.providerId === 'password'));
+const needsVerify = u => !!(u && !u.emailVerified && hasPassword(u));
+const mfaFactors = u => { try { return S.fb.F.auth.multiFactor(u).enrolledFactors || []; } catch(_){ return []; } };
 async function startFirebase(){
   S.cloudKind = 'firebase';
   S.authUi = {mode: 'loading'}; renderAuth();
@@ -4101,6 +4200,9 @@ async function startFirebase(){
   let app, auth, fdb;
   try {
     app = F.app.initializeApp(FIREBASE.config);
+    if(FIREBASE.appCheckKey && F.appCheck){
+      try { F.appCheck.initializeAppCheck(app, {provider: new F.appCheck.ReCaptchaEnterpriseProvider(FIREBASE.appCheckKey), isTokenAutoRefreshEnabled: true}); } catch(_){}
+    }
     auth = F.auth.getAuth(app);
     try { fdb = F.fs.initializeFirestore(app, {ignoreUndefinedProperties: true, localCache: F.fs.persistentLocalCache({tabManager: F.fs.persistentMultipleTabManager()})}); }
     catch(_){ fdb = F.fs.initializeFirestore(app, {ignoreUndefinedProperties: true}); }
@@ -4110,37 +4212,110 @@ async function startFirebase(){
     if(user){
       if(S.user && S.user.uid === user.uid) return;
       if(S.user){ location.reload(); return; }
-      S.user = {uid: user.uid, email: user.email || '', name: user.displayName || ''};
-      S.authUi = null; renderAuth();
-      S.store = cloudStore(fsAdapter(F.fs, fdb), user.uid, {fire: true, base: 'users/' + user.uid});
-      S.mode = 'cloud';
-      S.windowStart = monthStart(addMonths(monthOf(todayStr()), -11));
-      S.store.start();
-      if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openSheet(null, k); }
-      render();
+      if(needsVerify(user)){ S.authUi = {mode: 'verify', email: user.email || ''}; renderAuth(); return; }
+      startSession(user);
     } else {
       if(S.user){ if(!S.signingOut) location.reload(); return; }
       setAuthMode(S.authUi && ['login', 'signup', 'reset'].includes(S.authUi.mode) ? S.authUi.mode : 'login');
     }
   });
 }
+function startSession(user){
+  const F = S.fb.F;
+  S.user = {uid: user.uid, email: user.email || '', name: user.displayName || ''};
+  // Locked if the app was left unused for 15 minutes, also across a reload.
+  let last = 0; try { last = Number(localStorage.getItem(ACT_KEY)) || 0; } catch(_){}
+  const stale = last > 0 && Date.now() - last > lockMs();
+  if(!last) markActive(true);
+  S.authUi = null; renderAuth();
+  S.store = cloudStore(fsAdapter(F.fs, S.fb.db), user.uid, {fire: true, base: 'users/' + user.uid});
+  S.mode = 'cloud';
+  S.windowStart = monthStart(addMonths(monthOf(todayStr()), -11));
+  S.store.start();
+  if(stale) lockNow();
+  else if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openSheet(null, k); }
+  render();
+  setTimeout(() => { if(S.store && S.store.purgeBin) S.store.purgeBin(); }, 8000);
+}
+
+/* ---------- auto-lock ---------- */
+const lockMs = () => window.__lockMs || LOCK_MS;
+function markActive(force){
+  const n = Date.now();
+  S.lastActive = n;
+  if(force || n - (S.lastMark || 0) > 15000){ S.lastMark = n; try { localStorage.setItem(ACT_KEY, String(n)); } catch(_){} }
+}
+for(const ev of ['pointerdown', 'keydown', 'touchstart']) document.addEventListener(ev, () => { if(S.user && !S.locked) markActive(); }, {passive: true, capture: true});
+function checkLock(){
+  if(!S.user || S.locked || S.signingOut) return;
+  let stored = 0; try { stored = Number(localStorage.getItem(ACT_KEY)) || 0; } catch(_){}
+  const last = Math.max(S.lastActive || 0, stored);
+  if(last && Date.now() - last > lockMs()) lockNow();
+}
+setInterval(checkLock, 10000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) checkLock(); });
+function lockNow(){
+  if(S.locked) return;
+  S.locked = true;
+  if(S.form) closeSheet();
+  S.idFlow = {host: 'gate', resolver: null, onDone: unlockNow};
+  S.authUi = {mode: 'locked'}; renderAuth();
+}
+function unlockNow(){
+  S.locked = false; S.idFlow = null; markActive(true);
+  S.authUi = null; renderAuth(); render();
+  if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openSheet(null, k); }
+}
+
+/* ---------- login page ---------- */
 const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 function setAuthMode(mode){
   const prevEmail = $('#aEmail') ? $('#aEmail').value : (S.authUi && S.authUi.email) || '';
   S.authUi = {mode, email: prevEmail}; renderAuth();
 }
+const recaptchaNote = () => FIREBASE.appCheckKey ? `<p class="help tiny">Protected by reCAPTCHA. Google’s <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="https://policies.google.com/terms" target="_blank" rel="noopener">Terms</a> apply.</p>` : '';
+const codeInput = (id, label) => `<div class="field"><label for="${id}">${label}</label>
+  <input class="input code-in" id="${id}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="123456" enterkeyhint="done"></div>`;
+const pwInput = (id, label, ac, help = '') => `<div class="field"><label for="${id}">${label}</label>
+  <div class="pw"><input class="input" id="${id}" type="password" autocomplete="${ac}">
+  <button type="button" class="pw-toggle" data-act="pw-toggle" data-for="${id}" aria-label="Show password">Show</button></div>${help}</div>`;
 function renderAuth(){
   const g = $('#authGate'); if(!g) return;
   const a = S.authUi;
   if(!a){ g.hidden = true; g.innerHTML = ''; document.body.classList.remove('gated'); return; }
   g.hidden = false; document.body.classList.add('gated');
   const brand = `<div class="auth-brand"><span class="auth-logo">${icon('wallet')}</span><div><b>Lommebok</b><span>Your spending, budget and savings</span></div></div>`;
-  if(a.mode === 'loading'){
-    g.innerHTML = `<div class="auth-card">${brand}<div class="auth-center"><span class="spinner" aria-hidden="true"></span><p class="help">Opening your account…</p></div></div>`;
+  const card = inner => { g.innerHTML = `<div class="auth-card">${brand}${inner}</div>`; };
+  if(a.mode === 'loading'){ card(`<div class="auth-center"><span class="spinner" aria-hidden="true"></span><p class="help">Opening your account…</p></div>`); return; }
+  if(a.mode === 'offline'){ card(`<div class="callout bad"><strong>Couldn't reach your account.</strong> Check that you're online, then try again.</div><button class="btn primary block" data-act="auth-retry">Try again</button>`); return; }
+  if(a.mode === 'verify'){
+    card(`<div class="auth-form"><h1 id="authTitle">Confirm your email</h1>
+      <p class="help">We sent a link to <strong>${esc(a.email)}</strong>. Open it to confirm the address, then come back here and tap Continue. Check your spam folder if you can't find it.</p>
+      <p class="help">Lommebok only saves to accounts with a confirmed email, so nobody can make an account in your name.</p>
+      <p class="err" id="authErr" role="alert" hidden></p><div class="callout good" id="authInfo" role="status" hidden></div>
+      <button class="btn primary block" data-act="verify-check" id="authSubmit">Continue</button>
+      <button class="btn ghost block" data-act="verify-resend" id="authResend">Send the link again</button>
+      <button class="linkbtn" data-act="signout">Log out</button></div>`);
     return;
   }
-  if(a.mode === 'offline'){
-    g.innerHTML = `<div class="auth-card">${brand}<div class="callout bad"><strong>Couldn't reach your account.</strong> Check that you're online, then try again.</div><button class="btn primary block" data-act="auth-retry">Try again</button></div>`;
+  if(a.mode === 'mfa'){
+    card(`<form id="codeForm" class="auth-form" novalidate><h1 id="authTitle">Two-step login</h1>
+      <p class="help">Open your authenticator app and enter the 6-digit code for Lommebok.</p>
+      ${codeInput('aCode', 'Code')}
+      <p class="err" id="authErr" role="alert" hidden></p>
+      <button class="btn primary block" type="submit" id="authSubmit">Verify</button>
+      <button type="button" class="linkbtn" data-act="auth-mode" data-mode="login">Back to log in</button></form>`);
+    setTimeout(() => { const c = $('#aCode'); if(c) c.focus(); }, 30);
+    return;
+  }
+  if(a.mode === 'locked'){
+    const u = fbUser();
+    card(`<div class="auth-form"><h1 id="authTitle">Lommebok is locked</h1>
+      <p class="help">It locks after 15 minutes without use. Confirm it's you to continue${u && u.email ? ` as <strong>${esc(u.email)}</strong>` : ''}.</p>
+      ${navigator.onLine ? '' : '<div class="callout warn">You need an internet connection to unlock.</div>'}
+      <div id="idHost">${identityHtml()}</div>
+      <button class="linkbtn" data-act="signout">Log out</button></div>`);
+    focusIdentity();
     return;
   }
   const m = a.mode;
@@ -4148,12 +4323,8 @@ function renderAuth(){
   const lead = m === 'signup' ? 'Your expenses and budget are saved to your account and load on every device you log in on. Only you can see them.'
     : m === 'reset' ? 'Enter your email and we’ll send you a link to choose a new password.'
     : 'Log in to see your expenses and budget on this device.';
-  const pass = m === 'reset' ? '' : `<div class="field"><label for="aPass">Password</label>
-      <div class="pw"><input class="input" id="aPass" type="password" autocomplete="${m === 'signup' ? 'new-password' : 'current-password'}" required minlength="${m === 'signup' ? 8 : 1}">
-      <button type="button" class="pw-toggle" data-act="auth-showpw" aria-label="Show password">Show</button></div>
-      ${m === 'signup' ? '<p class="help">At least 8 characters.</p>' : ''}</div>`;
-  g.innerHTML = `<div class="auth-card">${brand}
-    <form id="authForm" novalidate>
+  const pass = m === 'reset' ? '' : pwInput('aPass', 'Password', m === 'signup' ? 'new-password' : 'current-password', m === 'signup' ? '<p class="help">At least 8 characters.</p>' : '');
+  card(`<form id="authForm" class="auth-form" novalidate>
       <h1 id="authTitle">${title}</h1>
       <p class="help">${lead}</p>
       <div class="field"><label for="aEmail">Email</label>
@@ -4168,7 +4339,7 @@ function renderAuth(){
     <button class="btn ghost block gbtn" type="button" data-act="auth-google" id="authGoogle">${GOOGLE_G}Continue with Google</button>`}
     <p class="auth-foot">${m === 'login' ? 'New to Lommebok? <button class="linkbtn" data-act="auth-mode" data-mode="signup">Create an account</button>'
       : 'Already have an account? <button class="linkbtn" data-act="auth-mode" data-mode="login">Log in</button>'}</p>
-  </div>`;
+    ${recaptchaNote()}`);
 }
 function authMsg(err, info){
   const e = $('#authErr'), i = $('#authInfo');
@@ -4176,7 +4347,7 @@ function authMsg(err, info){
   if(i){ i.textContent = info || ''; i.hidden = !info; }
 }
 function authBusy(on){
-  for(const id of ['authSubmit', 'authGoogle']){ const b = document.getElementById(id); if(b) b.disabled = on; }
+  for(const id of ['authSubmit', 'authGoogle', 'authResend']){ const b = document.getElementById(id); if(b) b.disabled = on; }
   S.authBusy = on;
 }
 function authErrText(e){
@@ -4197,8 +4368,19 @@ function authErrText(e){
     case 'auth/unauthorized-domain': return 'Logins aren’t allowed from this web address.';
     case 'auth/account-exists-with-different-credential': return 'This email already has an account. Log in with your email and password.';
     case 'auth/user-disabled': return 'This account has been turned off.';
+    case 'auth/invalid-verification-code': case 'auth/missing-code': return 'That code isn’t right. Check the app and try the newest code.';
+    case 'auth/code-expired': case 'auth/totp-challenge-timeout': return 'That took too long. Start again.';
+    case 'auth/user-mismatch': return 'That’s a different account. Use the account you’re logged in with.';
+    case 'auth/firebase-app-check-token-is-invalid': return 'Your browser couldn’t pass the bot check. Reload the page and try again.';
     default: return 'Something went wrong. Try again.';
   }
+}
+const isMfaError = e => e && e.code === 'auth/multi-factor-auth-required';
+function mfaResolver(e){
+  const F = S.fb.F, r = F.auth.getMultiFactorResolver(S.fb.auth, e);
+  const hint = r.hints.find(h => h.factorId === F.auth.TotpMultiFactorGenerator.FACTOR_ID);
+  if(!hint) throw {code: 'auth/unsupported-second-factor'};
+  return {r, hint};
 }
 async function authSubmit(){
   if(!S.fb || S.authBusy || !S.authUi) return;
@@ -4215,11 +4397,15 @@ async function authSubmit(){
       await F.auth.sendPasswordResetEmail(auth, email);
       authMsg('', 'If there’s an account for this email, a reset link is on its way. Check your inbox and spam folder.');
     } else if(m === 'signup'){
-      await F.auth.createUserWithEmailAndPassword(auth, email, pass);
+      markActive(true);
+      const cred = await F.auth.createUserWithEmailAndPassword(auth, email, pass);
+      try { await F.auth.sendEmailVerification(cred.user, {url: location.origin + location.pathname}); } catch(_){}
     } else {
+      markActive(true);
       await F.auth.signInWithEmailAndPassword(auth, email, pass);
     }
   } catch(e){
+    if(isMfaError(e)){ try { S.authUi = {mode: 'mfa', mfa: mfaResolver(e), email}; renderAuth(); } catch(x){ authMsg(authErrText(x)); } return; }
     authMsg(m === 'reset' && e && e.code === 'auth/user-not-found' ? '' : authErrText(e),
       m === 'reset' && e && e.code === 'auth/user-not-found' ? 'If there’s an account for this email, a reset link is on its way. Check your inbox and spam folder.' : '');
   } finally { authBusy(false); }
@@ -4231,9 +4417,271 @@ async function authGoogle(){
   try {
     const provider = new F.auth.GoogleAuthProvider();
     provider.setCustomParameters({prompt: 'select_account'});
+    markActive(true);
     await F.auth.signInWithPopup(S.fb.auth, provider);
+  } catch(e){
+    if(isMfaError(e)){ try { S.authUi = {mode: 'mfa', mfa: mfaResolver(e)}; renderAuth(); } catch(x){ authMsg(authErrText(x)); } return; }
+    authMsg(authErrText(e));
+  }
+  finally { authBusy(false); }
+}
+const cleanCode = v => String(v || '').replace(/\D/g, '');
+async function authCode(){
+  if(!S.fb || S.authBusy || !S.authUi || !S.authUi.mfa) return;
+  const code = cleanCode($('#aCode').value);
+  if(code.length !== 6){ authMsg('Enter the 6-digit code.'); $('#aCode').focus(); return; }
+  const F = S.fb.F, {r, hint} = S.authUi.mfa;
+  authMsg(''); authBusy(true);
+  try {
+    markActive(true);
+    await r.resolveSignIn(F.auth.TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code));
+  } catch(e){ authMsg(authErrText(e)); const c = $('#aCode'); if(c){ c.value = ''; c.focus(); } }
+  finally { authBusy(false); }
+}
+async function verifyCheck(){
+  const u = fbUser(); if(!u || S.authBusy) return;
+  authMsg(''); authBusy(true);
+  try {
+    await u.reload();
+    if(!u.emailVerified){ authMsg('Not confirmed yet. Open the link in the email first, then tap Continue.'); return; }
+    await u.getIdToken(true);
+    startSession(u);
   } catch(e){ authMsg(authErrText(e)); }
   finally { authBusy(false); }
+}
+async function verifyResend(){
+  const u = fbUser(); if(!u || S.authBusy) return;
+  authMsg(''); authBusy(true);
+  try { await S.fb.F.auth.sendEmailVerification(u, {url: location.origin + location.pathname}); authMsg('', 'Sent. Check your inbox and spam folder.'); }
+  catch(e){ authMsg(authErrText(e)); }
+  finally { authBusy(false); }
+}
+
+/* ---------- "confirm it's you": unlock and sensitive changes ---------- */
+function identityHtml(){
+  const f = S.idFlow || {};
+  if(f.resolver) return `<form id="idCodeForm" class="auth-form" novalidate>
+      <p class="help">Enter the 6-digit code from your authenticator app.</p>
+      ${codeInput('idCode', 'Code')}
+      <p class="err" id="idErr" role="alert" hidden></p>
+      <button class="btn primary block" type="submit" id="idSubmit">Continue</button></form>`;
+  const u = fbUser();
+  if(hasPassword(u)) return `<form id="idForm" class="auth-form" novalidate>
+      ${pwInput('idPass', 'Your password', 'current-password')}
+      <p class="err" id="idErr" role="alert" hidden></p>
+      <button class="btn primary block" type="submit" id="idSubmit">Continue</button></form>`;
+  return `<p class="err" id="idErr" role="alert" hidden></p>
+    <button class="btn ghost block gbtn" type="button" data-act="id-google" id="idSubmit">${GOOGLE_G}Continue with Google</button>`;
+}
+function focusIdentity(){ setTimeout(() => { const el = $('#idCode') || $('#idPass'); if(el) el.focus(); }, 30); }
+function redrawIdentity(){ const h = $('#idHost'); if(h){ h.innerHTML = identityHtml(); focusIdentity(); } }
+function idErr(msg){ const e = $('#idErr'); if(e){ e.textContent = msg || ''; e.hidden = !msg; } }
+function idBusy(on){ const b = $('#idSubmit'); if(b) b.disabled = on; S.idBusy = on; }
+async function idRun(fn){
+  if(!S.idFlow || S.idBusy) return;
+  idErr(''); idBusy(true);
+  try { await fn(); const f = S.idFlow; if(f){ await f.onDone(); if(S.idFlow === f) S.idFlow = null; } }
+  catch(e){
+    if(isMfaError(e) && S.idFlow){ try { const {r, hint} = mfaResolver(e); S.idFlow.resolver = r; S.idFlow.hint = hint; redrawIdentity(); return; } catch(x){ e = x; } }
+    idErr(e && (e.code === 'auth/invalid-credential' || e.code === 'auth/wrong-password') ? 'That password isn’t right.' : authErrText(e));
+    const c = $('#idCode'); if(c){ c.value = ''; c.focus(); }
+  } finally { idBusy(false); }
+}
+function idPassword(){
+  const pw = $('#idPass') ? $('#idPass').value : '';
+  if(!pw){ idErr('Enter your password.'); $('#idPass').focus(); return; }
+  const F = S.fb.F, u = fbUser();
+  idRun(() => F.auth.reauthenticateWithCredential(u, F.auth.EmailAuthProvider.credential(u.email, pw)));
+}
+function idGoogle(){
+  const F = S.fb.F, p = new F.auth.GoogleAuthProvider();
+  p.setCustomParameters({prompt: 'select_account'});
+  idRun(() => F.auth.reauthenticateWithPopup(fbUser(), p));
+}
+function idCodeSubmit(){
+  const code = cleanCode($('#idCode') ? $('#idCode').value : '');
+  if(code.length !== 6){ idErr('Enter the 6-digit code.'); $('#idCode').focus(); return; }
+  const F = S.fb.F, f = S.idFlow;
+  idRun(() => f.resolver.resolveSignIn(F.auth.TotpMultiFactorGenerator.assertionForSignIn(f.hint.uid, code)));
+}
+
+/* ---------- panels in the sheet: security, bin, history ---------- */
+function openPanel(name, title){
+  S.form = {kind: 'panel', panel: name, scan: {status: 'idle'}};
+  clearTimeout(toastTimer); $('#toastRoot').innerHTML = '';
+  $('#sheetTitle').textContent = title;
+  $('#headSave').hidden = true;
+  $('#sheetWrap').hidden = false;
+  document.documentElement.style.overflow = 'hidden';
+  renderPanel();
+  $('#sheetBody').scrollTop = 0;
+  setTimeout(() => $('#sheetTitle').focus({preventScroll: true}), 30);
+}
+function panelHtml(body){ return `<div class="panel">${body}</div>`; }
+function renderPanel(){
+  const f = S.form; if(!f || f.kind !== 'panel') return;
+  const body = $('#sheetBody');
+  const idStep = lead => `<p class="help">${lead}</p><div id="idHost">${identityHtml()}</div>`;
+  if(f.panel === 'mfa-on'){
+    if(f.step === 'setup'){
+      const s = f.secret, key = s.secretKey.replace(/(.{4})/g, '$1 ').trim();
+      body.innerHTML = panelHtml(`
+        <ol class="steps">
+          <li><p><strong>Add Lommebok to your authenticator app.</strong> On this phone, tap the button. On another device, scan the code with the app.</p>
+            <a class="btn soft block" href="${esc(f.url)}" id="mfaOpen">Open authenticator app</a>
+            <div class="qr" id="mfaQr" aria-label="QR code for your authenticator app"></div>
+            <div class="keybox"><span class="flabel">Or type this setup key</span><code id="mfaKey">${esc(key)}</code>
+              <button type="button" class="btn ghost" data-act="mfa-copy">Copy key</button></div></li>
+          <li><p><strong>Save the setup key somewhere safe</strong>, for example in a password manager or on paper. If you lose your phone, you can add it to a new authenticator app and keep logging in.</p></li>
+          <li><p><strong>Enter the 6-digit code the app shows.</strong></p>
+            <form id="mfaForm" class="auth-form" novalidate>${codeInput('mfaCode', 'Code from the app')}
+              <p class="err" id="idErr" role="alert" hidden></p>
+              <button class="btn primary block" type="submit" id="idSubmit">Turn on two-step login</button></form></li>
+        </ol>`);
+      drawQr(f.url);
+      return;
+    }
+    body.innerHTML = panelHtml(idStep('Two-step login asks for a 6-digit code from an authenticator app every time you log in, so your password alone isn’t enough. Use Google Authenticator, Microsoft Authenticator, 1Password or a similar app. First, confirm it’s you.'));
+    focusIdentity(); return;
+  }
+  if(f.panel === 'mfa-off'){
+    body.innerHTML = panelHtml(`<div class="callout warn">Without two-step login, anyone who learns your password can get into your account.</div>${idStep('Confirm it’s you to turn it off.')}`);
+    focusIdentity(); return;
+  }
+  if(f.panel === 'pw'){
+    if(f.step === 'new'){
+      body.innerHTML = panelHtml(`<form id="newPwForm" class="auth-form" novalidate>
+        ${pwInput('newPw', 'New password', 'new-password', '<p class="help">At least 8 characters. Changing it logs you out on your other devices.</p>')}
+        <p class="err" id="idErr" role="alert" hidden></p>
+        <button class="btn primary block" type="submit" id="idSubmit">Change password</button></form>`);
+      setTimeout(() => $('#newPw') && $('#newPw').focus(), 30); return;
+    }
+    body.innerHTML = panelHtml(idStep('Enter your current password first.'));
+    focusIdentity(); return;
+  }
+  if(f.panel === 'bin'){
+    const items = binItems();
+    body.innerHTML = panelHtml(items.length ? `<p class="help">Deleted expenses and earnings stay here for ${BIN_DAYS} days before they’re removed for good.</p>
+      <div class="list">${items.map(b => `<div class="mgr-row"><span class="row-main"><span class="row-title">${esc(b.item.note || (b.kind === 'income' ? 'Earnings' : (CAT[b.item.cat] || {name: 'Expense'}).name))}</span>
+        <span class="row-sub">${esc(money(b.item.amount))} · ${esc(fDayShort(b.item.date))} · deleted ${esc(agoText(b.deletedAt))}</span></span>
+        <button class="btn soft" data-act="bin-restore" data-key="${esc(b.key)}">Restore</button></div>`).join('')}</div>`
+      : `<p class="help">Nothing here. When you delete an expense or earnings, it stays here for ${BIN_DAYS} days so you can get it back.</p>`);
+    return;
+  }
+  if(f.panel === 'history'){
+    if(!f.rows){ body.innerHTML = panelHtml(`<div class="auth-center"><span class="spinner" aria-hidden="true"></span><p class="help">Loading your change history…</p></div>`); return; }
+    if(f.error){ body.innerHTML = panelHtml(`<div class="callout bad">Couldn’t load the history. Check your connection and try again.</div>`); return; }
+    body.innerHTML = panelHtml(f.rows.length ? `<p class="help">Every change to your account is kept here and can’t be edited or deleted, not even by someone who logs in as you. Restore any earlier version.</p>
+      <div class="list">${f.rows.map((h, i) => `<div class="mgr-row"><span class="row-main"><span class="row-title">${esc(h.title)}</span><span class="row-sub">${esc(h.sub)}</span></span>
+        ${h.canRestore ? `<button class="btn ghost" data-act="hist-restore" data-i="${i}">Restore</button>` : ''}</div>`).join('')}</div>`
+      : `<p class="help">No changes yet.</p>`);
+  }
+}
+function agoText(ms){
+  const d = Math.floor((Date.now() - ms) / 86400000);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+}
+function binItems(){
+  const cut = Date.now() - BIN_DAYS * 86400000;
+  return [...S.bin.entries()].map(([key, b]) => ({key, ...b})).filter(b => b.deletedAt > cut).sort((a, b) => b.deletedAt - a.deletedAt);
+}
+function drawQr(url){
+  const host = $('#mfaQr'); if(!host) return;
+  const draw = () => {
+    try { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); host.innerHTML = q.createSvgTag({cellSize: 4, margin: 2, scalable: true}); }
+    catch(_){ host.remove(); }
+  };
+  if(window.qrcode) return draw();
+  const s = document.createElement('script');
+  s.src = QR_LIB.src; s.crossOrigin = 'anonymous'; s.referrerPolicy = 'no-referrer';
+  if(QR_LIB.sri) s.integrity = QR_LIB.sri;
+  s.onload = draw; s.onerror = () => host.remove();
+  document.head.appendChild(s);
+}
+async function startMfaSetup(){
+  const F = S.fb.F, u = fbUser();
+  const session = await F.auth.multiFactor(u).getSession();
+  const secret = await F.auth.TotpMultiFactorGenerator.generateSecret(session);
+  if(!S.form || S.form.panel !== 'mfa-on') return;
+  S.form.secret = secret;
+  S.form.url = secret.generateQrCodeUrl(u.email || 'Lommebok', 'Lommebok');
+  S.form.step = 'setup';
+  S.idFlow = {host: 'sheet', onDone: () => {}};
+  renderPanel();
+}
+function mfaEnroll(){
+  const code = cleanCode($('#mfaCode') ? $('#mfaCode').value : '');
+  if(code.length !== 6){ idErr('Enter the 6-digit code from the app.'); $('#mfaCode').focus(); return; }
+  const F = S.fb.F, f = S.form;
+  S.idFlow = {host: 'sheet', onDone: () => { closeSheet(); toast('Two-step login is on'); render(); }};
+  idRun(() => F.auth.multiFactor(fbUser()).enroll(F.auth.TotpMultiFactorGenerator.assertionForEnrollment(f.secret, code), 'Authenticator app'));
+}
+async function mfaTurnOff(){
+  const F = S.fb.F, u = fbUser();
+  for(const fct of mfaFactors(u)) await F.auth.multiFactor(u).unenroll(fct);
+  closeSheet(); toast('Two-step login is off'); render();
+}
+function changePassword(){
+  const pw = $('#newPw') ? $('#newPw').value : '';
+  if(pw.length < 8){ idErr('Choose a longer password, at least 8 characters.'); $('#newPw').focus(); return; }
+  S.idFlow = {host: 'sheet', onDone: () => { closeSheet(); toast('Password changed'); }};
+  idRun(() => S.fb.F.auth.updatePassword(fbUser(), pw));
+}
+function openSecurity(name){
+  if(!S.fb || !fbUser()) return;
+  const titles = {'mfa-on': 'Turn on two-step login', 'mfa-off': 'Turn off two-step login', 'pw': 'Change password'};
+  const next = {'mfa-on': startMfaSetup, 'mfa-off': mfaTurnOff, 'pw': () => { if(S.form){ S.form.step = 'new'; S.idFlow = {host: 'sheet', onDone: () => {}}; renderPanel(); } }};
+  S.idFlow = {host: 'sheet', resolver: null, onDone: next[name]};
+  openPanel(name, titles[name]);
+}
+async function openHistory(){
+  openPanel('history', 'Change history');
+  try {
+    const snap = await S.store.history(80);
+    if(!S.form || S.form.panel !== 'history') return;
+    S.form.rows = snap.map(histRow);
+  } catch(_){ if(S.form && S.form.panel === 'history'){ S.form.rows = []; S.form.error = true; } }
+  renderPanel();
+}
+function histRow(h){
+  const at = h.at && typeof h.at.toDate === 'function' ? h.at.toDate() : null;
+  const when = at ? `${fDayShort(`${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`)} ${pad(at.getHours())}:${pad(at.getMinutes())}` : 'Saving…';
+  const [kind, id] = String(h.ref || '').split('/');
+  const verb = h.op === 'delete' ? 'Deleted' : h.op === 'restore' ? 'Restored' : null;
+  if(kind === 'profile') return {title: `${verb || 'Changed'} budget settings`, sub: when, canRestore: !!normSettings(h.doc), h};
+  const item = kind === 'income' ? fromInc(id, h.doc) : fromDoc(id, h.doc);
+  if(!item) return {title: 'Change', sub: when, canRestore: false, h};
+  const what = item.note || (kind === 'income' ? 'Earnings' : (CAT[item.cat] || {name: 'Expense'}).name);
+  const v = verb || (item.createdAt && item.createdAt === item.updatedAt ? 'Added' : 'Edited');
+  return {title: `${v} ${what}`, sub: `${money(item.amount)} · ${fDayShort(item.date)} · ${when}`, canRestore: true, h};
+}
+async function restoreHistory(i){
+  const row = S.form && S.form.rows && S.form.rows[i]; if(!row || S.busy) return;
+  const h = row.h, [kind, id] = String(h.ref || '').split('/');
+  S.busy = true;
+  try {
+    if(kind === 'profile'){ const s = normSettings(h.doc); if(s){ await S.store.saveSettings(s, 'restore'); S.settings = s; } }
+    else if(kind === 'income'){ const it = fromInc(id, h.doc); it.updatedAt = Date.now(); await S.store.saveIncome(it, 'restore'); S.inc.set(id, it); S.bin.delete('income:' + id); }
+    else { const it = fromDoc(id, h.doc); it.updatedAt = Date.now(); await S.store.saveExpense(it, 'restore'); S.exp.set(id, it); S.bin.delete('expense:' + id); }
+    closeSheet(); toast('Restored that version'); render();
+  } catch(_){ toast("Couldn't restore it. Try again."); }
+  finally { S.busy = false; }
+}
+async function restoreBin(key){
+  const b = S.bin.get(key); if(!b || S.busy) return;
+  S.busy = true;
+  try {
+    const it = {...b.item, updatedAt: Date.now()};
+    if(b.kind === 'income'){ await S.store.saveIncome(it, 'restore'); S.inc.set(it.id, it); }
+    else { await S.store.saveExpense(it, 'restore'); S.exp.set(it.id, it); }
+    S.bin.delete(key);
+    toast(`Restored ${money(it.amount)}`); renderPanel(); scheduleRender();
+  } catch(_){ toast("Couldn't restore it. Try again."); }
+  finally { S.busy = false; }
+}
+function copyMfaKey(){
+  const k = S.form && S.form.secret && S.form.secret.secretKey; if(!k) return;
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(k).then(() => toast('Setup key copied'), () => toast('Couldn’t copy. Select the key and copy it.'));
 }
 async function signOutNow(){
   if(!S.fb || S.signingOut) return;
@@ -4241,6 +4689,7 @@ async function signOutNow(){
   S.signingOut = true;
   const b = $('#signoutBtn'); if(b){ b.disabled = true; b.textContent = 'Logging out…'; }
   const F = S.fb.F;
+  try { localStorage.removeItem(ACT_KEY); } catch(_){}
   try { await F.auth.signOut(S.fb.auth); } catch(_){}
   // remove this account's copy from the device, so the next person on it sees nothing
   try { await F.fs.terminate(S.fb.db); await F.fs.clearIndexedDbPersistence(S.fb.db); } catch(_){}
