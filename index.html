@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mKRZ2Yjr1pSi3mIF92OlcFg1z1ColIfG6Ur6ynOE8sg=' https://www.gstatic.com https://www.google.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://www.google.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://lommebok-a84c8.firebaseapp.com data: blob:; frame-src https://lommebok-a84c8.firebaseapp.com https://www.google.com https://recaptcha.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Lommebok"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f8"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1117"><meta name="referrer" content="no-referrer"></head><body>
+<!doctype html><html><head><meta charset=utf8><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-CmPkGkzoNZSSpgRfm9DVATppithUtpylui89T+YOuj8=' https://www.gstatic.com https://www.google.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://www.google.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://lommebok-a84c8.firebaseapp.com data: blob:; frame-src https://lommebok-a84c8.firebaseapp.com https://www.google.com https://recaptcha.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Lommebok"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f8"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1117"><meta name="referrer" content="no-referrer"></head><body>
 <title>Lommebok</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -383,6 +383,7 @@ body.gated .shell,body.gated .tabbar{display:none}
 .pill.good{background:var(--good-soft);color:var(--good-ink)}
 .list{display:flex;flex-direction:column;gap:2px}
 a.btn{text-decoration:none}
+.subh{font-size:15px;margin:6px 0 -4px}
 .snip{display:block;font-size:12px;line-height:1.45;padding:10px;border-radius:10px;background:var(--surface-2);word-break:break-all;user-select:all;-webkit-user-select:all}
 #security .row-sub,.panel .row-sub{white-space:normal;overflow:visible;text-overflow:clip}
 #security .mgr-row,.panel .mgr-row{align-items:center}
@@ -4781,6 +4782,8 @@ S.payDone = new Set();
 async function importPay(db, uid, key, id, d){
   if(S.payDone.has(id)) return;
   if(!S.settingsReady){ setTimeout(() => importPay(db, uid, key, id, d), 800); return; }
+  d = {...d};
+  for(const k of ['amount', 'shop', 'cat', 'note', 'date']) if(String(d[k] || '').trim().toUpperCase() === ({amount: 'AMOUNT', shop: 'SHOP', cat: 'CATEGORY', note: 'NOTE', date: 'DATE'})[k]) d[k] = '';
   S.payDone.add(id);
   const ref = db.doc(`inbox/${uid}/${key}/${id}`);
   const a = quickAmount(d.amount);
@@ -4824,23 +4827,29 @@ function payPanelHtml(f){
   if(f.error) return `<div class="callout bad">Couldn’t set it up. Check your connection and try again.</div>`;
   if(!S.payKey) return `<div class="auth-center"><span class="spinner" aria-hidden="true"></span></div>`;
   const cats = activeCats().map(c => c.name).join('\n');
-  return `<p class="help">After you pay with Apple Pay in a shop, your iPhone asks what it was for and logs it here by itself. You don’t need to open Lommebok. Set it up once in the Shortcuts app.</p>
+  return `<p class="help">After you pay with Apple Pay in a shop, Lommebok logs it by itself. You don’t need to open the app. Set it up once in the Shortcuts app on your iPhone. Keep this page open so you can copy from it.</p>
+    <h3 class="subh">Basic setup, 2 actions</h3>
     <ol class="steps">
       <li><p>Open <strong>Shortcuts</strong> → <strong>Automation</strong> → <strong>+</strong> → <strong>Wallet</strong>. Pick your cards, choose <strong>Run Immediately</strong>, then <strong>Create New Shortcut</strong>.</p></li>
-      <li><p>Add <strong>List</strong> and paste your categories, one per line:</p>
-        <button type="button" class="btn ghost" data-act="pay-copy" data-what="cats">Copy categories</button></li>
-      <li><p>Add <strong>Choose from List</strong> (the List). Set its prompt to “What was it?”.</p></li>
-      <li><p>Add <strong>Ask for Input</strong>, prompt “Note (optional)”.</p></li>
-      <li><p>Add <strong>Text</strong> and paste this. Then replace the capital words with the blue variables: <strong>AMOUNT</strong> → Shortcut Input › Amount, <strong>SHOP</strong> → Shortcut Input › Merchant, <strong>CATEGORY</strong> → Chosen Item, <strong>NOTE</strong> → Provided Input, <strong>DATE</strong> → Current Date (format ISO 8601, no time).</p>
+      <li><p>Add the action <strong>Text</strong> and paste this into it:</p>
         <code class="snip">${esc(PAY_BODY)}</code>
-        <button type="button" class="btn ghost" data-act="pay-copy" data-what="body">Copy text</button></li>
-      <li><p>Add <strong>Get Contents of URL</strong> and paste your private link. Tap ›: Method <strong>POST</strong>, add header <strong>Content-Type</strong> = <strong>application/json</strong>, Request Body <strong>File</strong> → the Text.</p>
+        <button type="button" class="btn ghost" data-act="pay-copy" data-what="body">Copy text</button>
+        <p>Then tap the word <strong>AMOUNT</strong> and swap it for <strong>Shortcut Input</strong>; tap that blue bubble and pick <strong>Amount</strong>. Do the same with <strong>SHOP</strong> and pick <strong>Merchant</strong>. Leave the other capital words as they are.</p></li>
+      <li><p>Add <strong>Get Contents of URL</strong>. Paste your private link in the URL field. Tap <strong>›</strong> (Show more) and set: Method <strong>POST</strong>, add a header <strong>Content-Type</strong> with the value <strong>application/json</strong>, and Request Body <strong>File</strong> → choose <strong>Text</strong>.</p>
         <button type="button" class="btn soft" data-act="pay-copy" data-what="url">Copy private link</button></li>
     </ol>
-    <div class="callout">Keep the link private. It can only <strong>add</strong> purchases to your Lommebok, never read or change anything. If you think someone else has it, make a new link here and paste it into the shortcut.</div>
+    <p class="help">That’s all. Lommebok picks the category from the shop and remembers what you choose there, and you can change it later.</p>
+    <h3 class="subh">Optional: the “What was it?” pop-up</h3>
+    <ol class="steps">
+      <li><p>Above the Text action, add another <strong>Text</strong> with your categories, then <strong>Split Text</strong> (by New Lines), then <strong>Choose from List</strong> with the prompt “What was it?”.</p>
+        <button type="button" class="btn ghost" data-act="pay-copy" data-what="cats">Copy categories</button></li>
+      <li><p>For a note, add <strong>Ask for Input</strong> with the prompt “Note (optional)”.</p></li>
+      <li><p>In the JSON Text, swap <strong>CATEGORY</strong> for <strong>Chosen Item</strong>, <strong>NOTE</strong> for <strong>Provided Input</strong>, and <strong>DATE</strong> for <strong>Current Date</strong> (tap it and set the format to ISO 8601, without time).</p></li>
+    </ol>
+    <div class="callout">Keep the link private. It can only <strong>add</strong> purchases to your Lommebok. It can’t read or change anything. If you think someone else has it, make a new link here and paste it into the shortcut.</div>
     <button type="button" class="btn ghost block" data-act="pay-test">Send a test purchase</button>
     <button type="button" class="btn ghost block" data-act="pay-newkey">Make a new link</button>
-    <p class="help">Apple Pay sends the shop and amount for purchases where you tap your iPhone or Watch. Some online payments and some banks don’t trigger it. Then just add the purchase by hand.</p>`;
+    <p class="help">Apple Pay passes on the shop and amount when you tap your iPhone or Watch in a shop. Some online payments and some banks don’t trigger it. For those, add the purchase by hand.</p>`;
 }
 function payCopy(what){
   const text = what === 'url' ? payUrl(S.payKey) : what === 'body' ? PAY_BODY : activeCats().map(c => c.name).join('\n');
