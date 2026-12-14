@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Vt61zZN17d9ZHiQJ8WCmhap0Eqm6YwzK7FW1HGlhMKA=' https://www.gstatic.com https://www.google.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://www.google.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://lommebok-a84c8.firebaseapp.com data: blob:; frame-src https://lommebok-a84c8.firebaseapp.com https://www.google.com https://recaptcha.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Lommebok"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f8"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1117"><meta name="referrer" content="no-referrer"></head><body>
+<!doctype html><html><head><meta charset=utf8><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mKRZ2Yjr1pSi3mIF92OlcFg1z1ColIfG6Ur6ynOE8sg=' https://www.gstatic.com https://www.google.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://www.google.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://lommebok-a84c8.firebaseapp.com data: blob:; frame-src https://lommebok-a84c8.firebaseapp.com https://www.google.com https://recaptcha.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Lommebok"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f8"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1117"><meta name="referrer" content="no-referrer"></head><body>
 <title>Lommebok</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -383,6 +383,7 @@ body.gated .shell,body.gated .tabbar{display:none}
 .pill.good{background:var(--good-soft);color:var(--good-ink)}
 .list{display:flex;flex-direction:column;gap:2px}
 a.btn{text-decoration:none}
+.snip{display:block;font-size:12px;line-height:1.45;padding:10px;border-radius:10px;background:var(--surface-2);word-break:break-all;user-select:all;-webkit-user-select:all}
 #security .row-sub,.panel .row-sub{white-space:normal;overflow:visible;text-overflow:clip}
 #security .mgr-row,.panel .mgr-row{align-items:center}
 @media (prefers-reduced-motion:reduce){
@@ -1580,6 +1581,7 @@ function securityCard(){
     ${row('Two-step login', on ? '<span class="pill good">On</span> A code from your authenticator app is needed to log in.' : 'Off. Turn it on so your password alone isn’t enough to get in.',
       on ? '<button class="btn ghost" data-act="sec" data-panel="mfa-off">Turn off</button>' : '<button class="btn soft" data-act="sec" data-panel="mfa-on">Turn on</button>')}
     ${pw ? row('Password', 'Change it if you think someone else knows it.', '<button class="btn ghost" data-act="sec" data-panel="pw">Change</button>') : ''}
+    ${row('Apple Pay logging', S.payKey ? 'Set up. Purchases you tap to pay are logged by themselves.' : 'Log Apple Pay purchases without opening Lommebok.', '<button class="btn ghost" data-act="pay-setup">' + (S.payKey ? 'Open' : 'Set up') + '</button>')}
     ${row('Deleted items', nBin ? `${plural(nBin, 'item', 'items')} you can still restore.` : `Kept for ${BIN_DAYS} days after you delete them.`, '<button class="btn ghost" data-act="open-bin">Open</button>')}
     ${row('Change history', 'Every change is kept and can’t be edited or deleted.', '<button class="btn ghost" data-act="open-history">Open</button>')}
     <p class="help">Lommebok locks after 15 minutes without use and asks you to confirm it’s you.</p>
@@ -1861,19 +1863,40 @@ function openSheet(id, kind = 'expense', opts = {}){
   if(!S.store){ toast('Still connecting. Try again in a moment.'); return; }
   const rec = id ? (kind === 'income' ? S.inc.get(id) : S.exp.get(id)) : null;
   if(id && !rec) return;
-  S.form = {kind, id: rec ? rec.id : null, createdAt: rec ? rec.createdAt : 0, source: rec && rec.source ? rec.source : 'manual', scan:{status:'idle'}, month: opts.month || null};
+  S.form = {kind, id: rec ? rec.id : null, createdAt: rec ? rec.createdAt : 0, source: rec && rec.source ? rec.source : 'manual', scan:{status:'idle'}, month: opts.month || null, quick: !!opts.quick, fill: opts.fill || null, inbox: opts.inbox || null};
   clearTimeout(toastTimer); $('#toastRoot').innerHTML = '';
   renderSheet();
+  if(!rec && kind === 'expense' && opts.fill) applyFill(opts.fill);
   $('#sheetWrap').hidden = false;
   document.documentElement.style.overflow = 'hidden';
   $('#sheetBody').scrollTop = 0;
   setTimeout(() => $('#sheetTitle').focus({preventScroll:true}), 30);
 }
+function applyFill(fill){
+  const a = quickAmount(fill.amount);
+  const shop = tidyShop(fill.shop || fill.note || fill.merchant);
+  if(a.amount > 0) $('#fAmount').value = amountToInput(a.amount);
+  if(shop) $('#fNote').value = shop.slice(0, 80);
+  let cat = null;
+  if(fill.cat){ const want = String(fill.cat).toLowerCase(); const c = CATS.find(c => !c.removed && (c.id === want || c.name.toLowerCase() === want)); if(c) cat = c.id; }
+  if(!cat) cat = guessCat(shop);
+  if(cat){ const r = document.querySelector(`input[name=fCat][value="${cat}"]`); if(r) r.checked = true; }
+  if(fill.date && validYmd(fill.date)) $('#fDate').value = fill.date;
+  const cur = curCode();
+  const note = a.currency && a.currency !== cur
+    ? `<div class="callout warn">This purchase was in ${esc(a.currency)}. Lommebok saves amounts in ${esc(cur)}, so change the amount if your bank charged a different sum.</div>`
+    : `<p class="help">${a.amount > 0 ? 'From Apple Pay. Pick a category and add a note if you like, then save.' : 'From Apple Pay, but the amount didn’t come through. Type it in, then save.'}</p>`;
+  // the amount came from Apple Pay, so the receipt scanner isn't needed here
+  for(const el of document.querySelectorAll('#sheetBody .scanbtns, #sheetBody #scanArea, #sheetBody .divider')) el.remove();
+  for(const el of document.querySelectorAll('#sheetBody > .help')) el.remove();
+  const form = $('#expForm'); if(form) form.insertAdjacentHTML('afterbegin', `<div id="payNote">${note}</div>`);
+  if(!(a.amount > 0)) setTimeout(() => $('#fAmount') && $('#fAmount').focus(), 60);
+}
 function renderSheet(keepAmount){
   const f = S.form;
   const rec = f.id ? (f.kind === 'income' ? S.inc.get(f.id) : S.exp.get(f.id)) : null;
   $('#sheetTitle').textContent = rec ? (f.kind === 'income' ? 'Edit earnings' : 'Edit expense') : (f.kind === 'income' ? 'Add earnings' : 'New expense');
-  const kindSeg = rec ? '' : `<div class="seg" role="radiogroup" aria-label="What are you adding?">
+  const kindSeg = rec || (S.locked && f.quick) ? '' : `<div class="seg" role="radiogroup" aria-label="What are you adding?">
       <button type="button" role="radio" aria-checked="${f.kind === 'expense'}" data-act="sheet-kind" data-kind="expense">Expense</button>
       <button type="button" role="radio" aria-checked="${f.kind === 'income'}" data-act="sheet-kind" data-kind="income">Earnings</button>
     </div>`;
@@ -1974,6 +1997,7 @@ function closeSheet(){
   if(S.form && S.form.kind === 'panel' && S.idFlow && S.idFlow.host === 'sheet') S.idFlow = null;
   S.form = null;
   $('#headSave').hidden = false;
+  if(S.payLater && S.payLater.length && !S.locked) setTimeout(() => { if(!S.form && S.payLater.length) openQuick(S.payLater.shift()); }, 400);
   $('#sheetWrap').hidden = true;
   $('#sheetBody').innerHTML = '';
   document.documentElement.style.overflow = '';
@@ -1996,7 +2020,9 @@ async function saveExpense(){
   try {
     await S.store.saveExpense(e);
     S.exp.set(e.id, e);
+    const inboxId = S.form && S.form.inbox;
     closeSheet();
+    if(inboxId && S.fb && S.payKey) S.fb.F.fs.deleteDoc(S.fb.F.fs.doc(S.fb.db, `inbox/${S.user.uid}/${S.payKey}/${inboxId}`)).catch(() => {});
     toast(`${isEdit ? 'Updated' : 'Saved'} ${money(e.amount)} · ${CAT[e.cat].name}`);
     scheduleRender();
   } catch(err){
@@ -4030,6 +4056,10 @@ document.addEventListener('click', ev => {
     case 'bin-restore': restoreBin(el.dataset.key); break;
     case 'hist-restore': restoreHistory(Number(el.dataset.i)); break;
     case 'mfa-copy': copyMfaKey(); break;
+    case 'pay-setup': openPaySetup(); break;
+    case 'pay-copy': payCopy(el.dataset.what); break;
+    case 'pay-test': payTest(); break;
+    case 'pay-newkey': payNewKey(); break;
     case 'auth-retry': location.reload(); break;
     case 'signout': signOutNow(); break;
     case 'full-month': countFullMonth(); break;
@@ -4112,13 +4142,55 @@ document.addEventListener('change', ev => {
 });
 document.addEventListener('keydown', ev => { if(ev.key === 'Escape' && !$('#sheetWrap').hidden) closeSheet(); });
 // Quick-add links: #add opens a new expense, #earn opens new earnings (used by an iPhone lock screen shortcut).
+// From Apple Pay (iPhone Shortcuts "Wallet" automation): #add?pay=<amount>|<shop>, or #add?amount=..&shop=..&cat=..&date=..
 const QUICK = {add:'expense', earn:'income'};
+function parseQuick(h){
+  const qi = h.indexOf('?'), key = qi < 0 ? h : h.slice(0, qi);
+  if(!QUICK[key]) return null;
+  const fill = {};
+  if(qi >= 0){
+    const dec = v => { try { return decodeURIComponent(v.replace(/\+/g, ' ')); } catch(_){ return v; } };
+    for(const part of h.slice(qi + 1).split('&')){
+      const eq = part.indexOf('='); if(eq < 1) continue;
+      fill[part.slice(0, eq).toLowerCase()] = dec(part.slice(eq + 1)).slice(0, 200);
+    }
+    if(fill.pay){ const bar = fill.pay.indexOf('|'); if(bar >= 0){ fill.amount = fill.amount || fill.pay.slice(0, bar); fill.shop = fill.shop || fill.pay.slice(bar + 1); } else fill.amount = fill.amount || fill.pay; }
+  }
+  return {kind: QUICK[key], fill: Object.keys(fill).length ? fill : null};
+}
 function quickOpen(h){
-  if(!QUICK[h]) return false;
+  const q = parseQuick(h);
+  if(!q) return false;
   try { history.replaceState(null, '', '#home'); } catch(_){}
-  if(S.view !== 'home'){ S.view = 'home'; render(); }
-  if(S.store) openSheet(null, QUICK[h]); else S.pendingQuick = QUICK[h];
+  if(S.view !== 'home' && !S.locked){ S.view = 'home'; render(); }
+  if(S.store) openQuick(q); else S.pendingQuick = q;
   return true;
+}
+function openQuick(q){
+  if(typeof q === 'string') q = {kind: q, fill: null};
+  openSheet(null, q.kind, {fill: q.kind === 'expense' ? q.fill : null, quick: true, inbox: q.inbox || null});
+}
+// The amount Apple Pay passes, as text such as "249,90 kr", "NOK 249.90" or "€12.50".
+function quickAmount(raw){
+  const t = String(raw || '').replace(/[\u00a0\u202f]/g, ' ').trim();
+  const cur = (t.match(/\b([A-Z]{3})\b/) || [])[1] || (/€/.test(t) ? 'EUR' : /\$/.test(t) ? 'USD' : /£/.test(t) ? 'GBP' : /\bkr\b|kr\s*$|^kr/i.test(t) ? null : null);
+  const n = parseAmount(t.replace(/[A-Za-z€$£]/g, '').trim());
+  return {amount: n > 0 ? n : NaN, currency: cur};
+}
+function tidyShop(s){
+  s = String(s || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return s && s === s.toUpperCase() && /[A-ZÆØÅ]/.test(s) ? rcTitle(s) : s;
+}
+// Category for a shop: what you used there last time, then the type of shop.
+function guessCat(shop){
+  if(!shop) return null;
+  const usable = id => id && CAT[id] && !CAT[id].removed;
+  const key = shop.toLowerCase();
+  const hit = [...S.exp.values()].sort(cmpExp).find(e => e.note && (e.note.toLowerCase() === key || key.startsWith(e.note.toLowerCase() + ' ') || e.note.toLowerCase().startsWith(key + ' ')));
+  if(hit && usable(hit.cat)) return hit.cat;
+  const low = rcLow(shop), squash = low.replace(/\s+/g, '');
+  for(const [, re, cat] of RECEIPT_CHAINS) if((re.test(low) || re.test(squash)) && usable(cat)) return cat;
+  return null;
 }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if(quickOpen(v)) return; if(v && v !== S.view) setView(v, {keepScroll:true}); });
 document.addEventListener('visibilitychange', () => { if(!document.hidden) scheduleRender(); });
@@ -4232,8 +4304,9 @@ function startSession(user){
   S.mode = 'cloud';
   S.windowStart = monthStart(addMonths(monthOf(todayStr()), -11));
   S.store.start();
+  try { startPayInbox(fsAdapter(F.fs, S.fb.db), user.uid); } catch(_){}
   if(stale) lockNow();
-  else if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openSheet(null, k); }
+  if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openQuick(k); }
   render();
   setTimeout(() => { if(S.store && S.store.purgeBin) S.store.purgeBin(); }, 8000);
 }
@@ -4257,14 +4330,15 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) check
 function lockNow(){
   if(S.locked) return;
   S.locked = true;
-  if(S.form) closeSheet();
+  if(S.form && !(S.form.quick && !S.form.id)) closeSheet();
   S.idFlow = {host: 'gate', resolver: null, onDone: unlockNow};
   S.authUi = {mode: 'locked'}; renderAuth();
 }
 function unlockNow(){
   S.locked = false; S.idFlow = null; markActive(true);
   S.authUi = null; renderAuth(); render();
-  if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openSheet(null, k); }
+  if(S.payLater && S.payLater.length && !S.form){ openQuick(S.payLater.shift()); }
+  if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openQuick(k); }
 }
 
 /* ---------- login page ---------- */
@@ -4559,6 +4633,7 @@ function renderPanel(){
     body.innerHTML = panelHtml(idStep('Enter your current password first.'));
     focusIdentity(); return;
   }
+  if(f.panel === 'pay'){ body.innerHTML = panelHtml(payPanelHtml(f)); return; }
   if(f.panel === 'bin'){
     const items = binItems();
     body.innerHTML = panelHtml(items.length ? `<p class="help">Deleted expenses and earnings stay here for ${BIN_DAYS} days before they’re removed for good.</p>
@@ -4683,6 +4758,110 @@ function copyMfaKey(){
   const k = S.form && S.form.secret && S.form.secret.secretKey; if(!k) return;
   if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(k).then(() => toast('Setup key copied'), () => toast('Couldn’t copy. Select the key and copy it.'));
 }
+
+/* ---------- Apple Pay inbox: an iPhone Shortcut drops purchases here, Lommebok files them ---------- */
+// inbox/<uid>/<secret key>/<item>: anyone holding the secret link may ADD an item (nothing else),
+// only you can read or remove them. The key lives in users/<uid>/private/inbox and can be replaced.
+const PAY_BASE = 'https://firestore.googleapis.com/v1/projects/' + FIREBASE.config.projectId + '/databases/(default)/documents/';
+const payUrl = key => `${PAY_BASE}inbox/${S.user.uid}/${key}?key=${FIREBASE.config.apiKey}`;
+const PAY_BODY = '{"fields":{"amount":{"stringValue":"AMOUNT"},"shop":{"stringValue":"SHOP"},"cat":{"stringValue":"CATEGORY"},"note":{"stringValue":"NOTE"},"date":{"stringValue":"DATE"}}}';
+function newPayKey(){ const a = new Uint8Array(24); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, '0')).join(''); }
+function startPayInbox(db, uid){
+  const priv = db.doc(`users/${uid}/private/inbox`);
+  let stop = null;
+  priv.onSnapshot(snap => {
+    const key = snap.exists ? (snap.data() || {}).key : null;
+    S.payKey = typeof key === 'string' ? key : null;
+    if(stop){ try { stop(); } catch(_){} stop = null; }
+    if(S.payKey) stop = db.collection(`inbox/${uid}/${S.payKey}`).onSnapshot(qs => { for(const d of qs.docs) importPay(db, uid, S.payKey, d.id, d.data() || {}); }, () => {});
+    if(S.form && S.form.panel === 'pay') renderPanel();
+  }, () => {});
+}
+S.payDone = new Set();
+async function importPay(db, uid, key, id, d){
+  if(S.payDone.has(id)) return;
+  if(!S.settingsReady){ setTimeout(() => importPay(db, uid, key, id, d), 800); return; }
+  S.payDone.add(id);
+  const ref = db.doc(`inbox/${uid}/${key}/${id}`);
+  const a = quickAmount(d.amount);
+  const shop = tidyShop(d.shop);
+  const note = String(d.note || '').trim();
+  const desc = (note && note.toLowerCase() !== shop.toLowerCase() ? (shop ? `${note} · ${shop}` : note) : shop).slice(0, 80);
+  let cat = null;
+  const want = String(d.cat || '').trim().toLowerCase();
+  if(want){ const c = CATS.find(c => !c.removed && (c.id === want || c.name.toLowerCase() === want)); if(c) cat = c.id; }
+  if(!cat) cat = guessCat(shop) || (CATS.find(c => c.id === 'other' && !c.removed) || activeCats()[0] || CATS[0]).id;
+  const date = validYmd(String(d.date || '').slice(0, 10)) ? String(d.date).slice(0, 10) : todayStr();
+  if(!(a.amount > 0) || a.amount >= 1e7 || (a.currency && a.currency !== curCode())){
+    // needs a look: open it filled in, and only clear it from the inbox once you save
+    const q = {kind: 'expense', fill: {amount: d.amount, shop: desc, cat: cat, date}, inbox: id};
+    if(S.form || S.locked) S.payLater = (S.payLater || []).concat([q]); else openQuick(q);
+    return;
+  }
+  const now = Date.now();
+  const e = {id: 'ap' + id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40), amount: round2(a.amount), date, cat, note: desc, source: 'manual', createdAt: now, updatedAt: now};
+  try {
+    await S.store.saveExpense(e);
+    S.exp.set(e.id, e);
+    ref.delete().catch(() => {});
+    toast(`Apple Pay: added ${money(e.amount)} · ${CAT[e.cat].name}`);
+    scheduleRender();
+  } catch(_){ S.payDone.delete(id); }
+}
+async function payEnsureKey(){
+  if(S.payKey) return S.payKey;
+  const key = newPayKey();
+  await S.fb.F.fs.setDoc(S.fb.F.fs.doc(S.fb.db, `users/${S.user.uid}/private/inbox`), {key});
+  S.payKey = key;
+  return key;
+}
+async function openPaySetup(){
+  openPanel('pay', 'Apple Pay logging');
+  try { await payEnsureKey(); } catch(_){ if(S.form && S.form.panel === 'pay') S.form.error = true; }
+  renderPanel();
+}
+function payPanelHtml(f){
+  if(f.error) return `<div class="callout bad">Couldn’t set it up. Check your connection and try again.</div>`;
+  if(!S.payKey) return `<div class="auth-center"><span class="spinner" aria-hidden="true"></span></div>`;
+  const cats = activeCats().map(c => c.name).join('\n');
+  return `<p class="help">After you pay with Apple Pay in a shop, your iPhone asks what it was for and logs it here by itself. You don’t need to open Lommebok. Set it up once in the Shortcuts app.</p>
+    <ol class="steps">
+      <li><p>Open <strong>Shortcuts</strong> → <strong>Automation</strong> → <strong>+</strong> → <strong>Wallet</strong>. Pick your cards, choose <strong>Run Immediately</strong>, then <strong>Create New Shortcut</strong>.</p></li>
+      <li><p>Add <strong>List</strong> and paste your categories, one per line:</p>
+        <button type="button" class="btn ghost" data-act="pay-copy" data-what="cats">Copy categories</button></li>
+      <li><p>Add <strong>Choose from List</strong> (the List). Set its prompt to “What was it?”.</p></li>
+      <li><p>Add <strong>Ask for Input</strong>, prompt “Note (optional)”.</p></li>
+      <li><p>Add <strong>Text</strong> and paste this. Then replace the capital words with the blue variables: <strong>AMOUNT</strong> → Shortcut Input › Amount, <strong>SHOP</strong> → Shortcut Input › Merchant, <strong>CATEGORY</strong> → Chosen Item, <strong>NOTE</strong> → Provided Input, <strong>DATE</strong> → Current Date (format ISO 8601, no time).</p>
+        <code class="snip">${esc(PAY_BODY)}</code>
+        <button type="button" class="btn ghost" data-act="pay-copy" data-what="body">Copy text</button></li>
+      <li><p>Add <strong>Get Contents of URL</strong> and paste your private link. Tap ›: Method <strong>POST</strong>, add header <strong>Content-Type</strong> = <strong>application/json</strong>, Request Body <strong>File</strong> → the Text.</p>
+        <button type="button" class="btn soft" data-act="pay-copy" data-what="url">Copy private link</button></li>
+    </ol>
+    <div class="callout">Keep the link private. It can only <strong>add</strong> purchases to your Lommebok, never read or change anything. If you think someone else has it, make a new link here and paste it into the shortcut.</div>
+    <button type="button" class="btn ghost block" data-act="pay-test">Send a test purchase</button>
+    <button type="button" class="btn ghost block" data-act="pay-newkey">Make a new link</button>
+    <p class="help">Apple Pay sends the shop and amount for purchases where you tap your iPhone or Watch. Some online payments and some banks don’t trigger it. Then just add the purchase by hand.</p>`;
+}
+function payCopy(what){
+  const text = what === 'url' ? payUrl(S.payKey) : what === 'body' ? PAY_BODY : activeCats().map(c => c.name).join('\n');
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Couldn’t copy. Select it and copy it.'));
+}
+async function payTest(){
+  if(!S.payKey) return;
+  const body = PAY_BODY.replace('AMOUNT', '1,00 kr').replace('SHOP', 'Test purchase').replace('CATEGORY', '').replace('NOTE', '').replace('DATE', todayStr());
+  try {
+    const r = await fetch(payUrl(S.payKey), {method: 'POST', headers: {'Content-Type': 'application/json'}, body});
+    toast(r.ok ? 'Test sent. It shows up as “Test purchase” (1 kr). Delete it after.' : 'The test didn’t go through. Try again.');
+  } catch(_){ toast('The test didn’t go through. Check your connection.'); }
+}
+async function payNewKey(){
+  try {
+    const key = newPayKey();
+    await S.fb.F.fs.setDoc(S.fb.F.fs.doc(S.fb.db, `users/${S.user.uid}/private/inbox`), {key});
+    S.payKey = key; renderPanel(); toast('New link made. Paste it into the shortcut; the old one no longer works.');
+  } catch(_){ toast('Couldn’t make a new link. Try again.'); }
+}
+
 async function signOutNow(){
   if(!S.fb || S.signingOut) return;
   if(S.pending > 0){ toast(navigator.onLine ? 'Still saving. Try again in a moment.' : 'You have changes that haven’t synced yet. Go online first, then log out.'); return; }
@@ -4699,7 +4878,8 @@ async function signOutNow(){
 /* ================= boot ================= */
 async function boot(){
   const h = location.hash.slice(1);
-  if(QUICK[h]){ S.pendingQuick = QUICK[h]; try { history.replaceState(null, '', '#home'); } catch(_){} }
+  const q0 = parseQuick(h);
+  if(q0){ S.pendingQuick = q0; try { history.replaceState(null, '', '#home'); } catch(_){} }
   if(['home','activity','reports','budget'].includes(h)) S.view = h;
   render();
   const cl = window.claude;
@@ -4723,7 +4903,7 @@ async function boot(){
     S.store = localStore(); S.mode = 'local';
   }
   S.store.start();
-  if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openSheet(null, k); }
+  if(S.pendingQuick){ const k = S.pendingQuick; S.pendingQuick = null; openQuick(k); }
   render();
 }
 window.__lommebok = {fsAdapter, parseReceiptText, preprocessForOcr, S, buildPeriod, parseAmount, reportPdf, reportXlsx: typeof reportXlsx === 'function' ? reportXlsx : null, allXlsx: typeof allXlsx === 'function' ? allXlsx : null, isoWeek, weekStart, dayBudget, money, applyScan, monthBudget, buildReport, reportTiles, reportSummaryRows};
